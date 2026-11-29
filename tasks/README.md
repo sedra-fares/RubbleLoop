@@ -23,3 +23,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-007 — Gaza Boundary Preprocessing](phase_01_data_engineering/DE-007-gaza-boundary-preprocessing.md)
 - [DE-008 — OSM Roads Preprocessing](phase_01_data_engineering/DE-008-osm-roads-preprocessing.md)
 - [DE-009 — OSM Buildings Preprocessing](phase_01_data_engineering/DE-009-osm-buildings-preprocessing.md)
+- [DE-010 — UNOSAT Buildings Damage Preprocessing](phase_01_data_engineering/DE-010-unosat-buildings-preprocessing.md)
