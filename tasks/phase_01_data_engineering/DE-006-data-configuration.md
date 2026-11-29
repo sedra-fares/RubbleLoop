@@ -5,7 +5,7 @@
 - Branch: `task/DE-006-data-configuration`
 - Start date: 2026-11-29
 - Status: Implementation and validation complete. Pull request review pending.
-- Pull request: Pending approval
+- Pull request: [DE-006 — Data Configuration (#3)](https://github.com/sedra-fares/RubbleLoop/pull/3)
 
 ## Objective and motivation
 
