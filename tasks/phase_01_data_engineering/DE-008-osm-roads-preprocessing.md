@@ -3,6 +3,7 @@
 - Branch: `task/DE-008-osm-roads-preprocessing`
 - Date: 2026-11-30
 - Status: Local implementation and validation complete. Review pending.
+- Pull request: [DE-008 — OSM Roads Preprocessing (#5)](https://github.com/sedra-fares/RubbleLoop/pull/5)
 
 ## Method
 
