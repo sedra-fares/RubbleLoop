@@ -5,7 +5,7 @@
 - Branch: `task/DE-005-python-environment`
 - Start date: 2026-11-29
 - Status: Implementation and validation complete. Pull request review pending.
-- Pull request: Pending
+- Pull request: [DE-005 — Python Environment Setup (#2)](https://github.com/sedra-fares/RubbleLoop/pull/2)
 
 ## Objective and motivation
 
