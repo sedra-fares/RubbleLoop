@@ -5,11 +5,11 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
-from pyogrio import read_info
 from pyproj import CRS
 from shapely import get_coordinates
 
 from rubbleloop.core.config import load_configuration
+from rubbleloop.preprocessing.unosat import read_damage_layer
 
 DAMAGE_CLASS_FIELD = "Main_Damage_Site_Class_13"
 DAMAGE_CRS = CRS.from_epsg(9707)
@@ -78,18 +78,7 @@ def prepare_unosat_buildings(repository_root: str | Path) -> dict:
 
     dataset = config.datasets["unosat_buildings"]
     layer = dataset["layers"]["building_damage"]
-    # Pyogrio exposes OpenFileGDB's native OBJECTID as the feature index.
-    source = gpd.read_file(dataset["raw_path"], layer=layer["source_layer"], fid_as_index=True)
-    source = source.rename_axis("OBJECTID").reset_index()
-    schema = read_info(dataset["raw_path"], layer=layer["source_layer"])
-    # GDAL reads integer fields with nulls as floats by default. Restore their
-    # native integer width with pandas nullable integers before writing.
-    nullable_integers = {
-        name: dtype.capitalize()
-        for name, dtype in zip(schema["fields"], schema["dtypes"])
-        if dtype in {"int16", "int32", "int64"} and source[name].isna().any()
-    }
-    source = source.astype(nullable_integers)
+    source = read_damage_layer(dataset["raw_path"], layer["source_layer"])
     missing = set(layer["source_attributes"]) - set(source.columns)
     if missing:
         raise ValueError(f"Source damage sites lack configured attributes: {', '.join(sorted(missing))}")
