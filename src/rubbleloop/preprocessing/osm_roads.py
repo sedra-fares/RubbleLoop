@@ -5,13 +5,10 @@ from pathlib import Path
 
 import geopandas as gpd
 from pyproj import CRS
-from shapely import equals
 from shapely.geometry import MultiLineString
 
 from rubbleloop.core.config import load_configuration
-
-# Allow sub-millimetre numerical noise when checking clipped endpoints.
-COVERAGE_TOLERANCE_DEGREES = 1e-9
+from rubbleloop.preprocessing.osm import COVERAGE_TOLERANCE_DEGREES, compare_reference
 
 
 def _line_parts(geometry):
@@ -40,29 +37,6 @@ def validate_roads(roads: gpd.GeoDataFrame, boundary, expected_crs: CRS) -> None
         raise ValueError("Expected non-empty, valid line geometries in the roads layer")
     if not roads.geometry.covered_by(boundary.buffer(COVERAGE_TOLERANCE_DEGREES)).all():
         raise ValueError("Clipped roads extend outside the Gaza boundary")
-
-
-def compare_reference(roads: gpd.GeoDataFrame, reference: gpd.GeoDataFrame) -> dict[str, int]:
-    """Compare matching road IDs without requiring the historical count."""
-    for frame in (roads, reference):
-        if frame["osm_id"].isna().any() or not frame["osm_id"].is_unique:
-            raise ValueError("Reference comparison requires unique, non-null OSM IDs")
-    roads = roads.set_index("osm_id")
-    reference = reference.to_crs(roads.crs).set_index("osm_id")
-    shared = roads.index.intersection(reference.index)
-    road_rows, reference_rows = roads.loc[shared], reference.loc[shared]
-    attributes = reference_rows.drop(columns=reference_rows.geometry.name)
-    return {
-        "Python-only IDs": len(roads) - len(shared),
-        "QGIS-only IDs": len(reference) - len(shared),
-        "Matching geometries": int(equals(road_rows.geometry.array, reference_rows.geometry.array).sum()),
-        "Matching reference attributes": int(
-            (
-                road_rows[attributes.columns].eq(attributes)
-                | (road_rows[attributes.columns].isna() & attributes.isna())
-            ).fillna(False).all(axis=1).sum()
-        ),
-    }
 
 
 def prepare_osm_roads(repository_root: str | Path) -> dict[str, int]:

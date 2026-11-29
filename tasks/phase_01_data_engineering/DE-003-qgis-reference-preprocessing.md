@@ -9,7 +9,7 @@ The 29 November 2026 planning debrief reports these results after the earlier [Q
 | Dataset | Original count, reported | Gaza reference count, reported | Local evidence |
 | --- | ---: | ---: | --- |
 | OSM roads | 535,115 | 15,547 | Both saved road layers contain 15,547 features. |
-| OSM buildings | 1,023,059 | 18,453 | Both saved building layers contain **184,523** features. The cause of the discrepancy is unresolved. |
+| OSM buildings | 1,023,059 | 18,453 | Both saved building layers contain **184,523** features. DE-009 verified the saved count. The origin of the smaller figure remains unknown. |
 | UNOSAT buildings | 192,851 | 192,851 | Raw and reference layers both contain 192,851 sites. The debrief reports no disjoint points. |
 | UNOSAT roads | 62,476 | 62,471 | Raw and reference counts agree with the debrief. |
 | UNEP debris | 6,939 | 6,939 | Raw and reference counts agree with the debrief. |
@@ -60,6 +60,6 @@ The debrief describes five vectors in a single file. The local project and GeoPa
 
 ## Outstanding checks and Python verification
 
-**Open verification issue for DE-009 — OSM Buildings Preprocessing.** The historical debrief reports 18,453 Gaza building features. Read-only inspection found 184,523 features in each saved GeoPackage layer, `osm_buildings_gaza` and `clipped_osm_buildings`. The cause remains unknown. Compare the source snapshot, clipping inputs and settings, and saved layer counts before selecting a reference count for Python validation.
+**Verified in [DE-009](DE-009-osm-buildings-preprocessing.md).** Both saved layers contain 184,523 features with the same OSM IDs, geometries, and attributes as the independent Python clip. The historical debrief's 18,453 figure remains part of the record. The available artifacts do not explain how it was obtained.
 
 Verify exact containment, geometry validity and duplicate IDs or geometries where unchecked, boundary intersections and clipped lengths, and preservation of source attributes and missing values. Independently compare WorldPop source and output values and masks pixel by pixel on the aligned window. The future Python pipeline should reproduce each method on the original inputs and compare its outputs with these references, documenting any differences and their causes.

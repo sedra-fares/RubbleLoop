@@ -1,4 +1,4 @@
-"""Render local comparisons of the saved DE-007 and DE-008 layers."""
+"""Render local comparisons of the saved boundary and OSM layers."""
 
 import argparse
 from pathlib import Path
@@ -19,22 +19,35 @@ PYTHON_COLOR = "#087E8B"
 BOUNDARY_COLOR = "#343F4D"
 
 
-def plot_comparison(reference, processed, boundary, title, reference_label, path):
+def plot_comparison(
+    reference, processed, boundary, title, reference_label, path, *,
+    show_boundary=True, zoom=None,
+):
     reference, processed, boundary = [
         frame.to_crs(DISPLAY_CRS) for frame in (reference, processed, boundary)
     ]
-    min_x, min_y, max_x, max_y = boundary.total_bounds
-    margin = 0.06 * (max_y - min_y)
-    is_polygon = reference.geom_type.isin(["Polygon", "MultiPolygon"]).all()
-    if is_polygon:
+    if zoom is None:
+        min_x, min_y, max_x, max_y = boundary.total_bounds
+        margin = 0.06 * (max_y - min_y)
+    else:
+        min_x, min_y, max_x, max_y = zoom
+        reference = reference.cx[min_x:max_x, min_y:max_y]
+        processed = processed.cx[min_x:max_x, min_y:max_y]
+        margin = 0
+    if reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
         reference, processed = reference.boundary, processed.boundary
-    line_width = 1.9 if is_polygon else 0.35
+    if zoom is not None:
+        line_width, bar_length, bar_label = 0.65, 100, "100 m"
+    elif not show_boundary:
+        line_width, bar_length, bar_label = 1.9, 5000, "5 km"
+    else:
+        line_width, bar_length, bar_label = 0.35, 5000, "5 km"
 
     fig, axes = plt.subplots(1, 3, figsize=(12, 7.1), layout="constrained")
     fig.patch.set_facecolor("#F4F7FA")
     fig.suptitle(title, fontsize=19, fontweight="bold")
     for index, ax in enumerate(axes):
-        if not is_polygon:
+        if show_boundary:
             boundary.boundary.plot(ax=ax, color=BOUNDARY_COLOR, linewidth=0.9, zorder=3)
         if index in (0, 2):
             reference.plot(ax=ax, color=REFERENCE_COLOR, linewidth=line_width, alpha=0.85)
@@ -43,9 +56,10 @@ def plot_comparison(reference, processed, boundary, title, reference_label, path
         ax.set(xlim=(min_x - margin, max_x + margin), ylim=(min_y - margin, max_y + margin))
         ax.set_aspect("equal")
         ax.set_axis_off()
-        bar_x, bar_y = min_x, min_y - 0.55 * margin
-        ax.plot([bar_x, bar_x + 5000], [bar_y, bar_y], color=BOUNDARY_COLOR, linewidth=2)
-        ax.annotate("5 km", (bar_x, bar_y), xytext=(0, 4), textcoords="offset points",
+        bar_x = min_x + 0.04 * (max_x - min_x)
+        bar_y = min_y - 0.55 * margin if zoom is None else min_y + 0.04 * (max_y - min_y)
+        ax.plot([bar_x, bar_x + bar_length], [bar_y, bar_y], color=BOUNDARY_COLOR, linewidth=2)
+        ax.annotate(bar_label, (bar_x, bar_y), xytext=(0, 4), textcoords="offset points",
                     fontsize=9, color=BOUNDARY_COLOR)
     reference_count = "1 feature" if len(reference) == 1 else f"{len(reference):,} features"
     processed_count = "1 feature" if len(processed) == 1 else f"{len(processed):,} features"
@@ -56,7 +70,7 @@ def plot_comparison(reference, processed, boundary, title, reference_label, path
         Line2D([], [], color=REFERENCE_COLOR, lw=2, label=reference_label),
         Line2D([], [], color=PYTHON_COLOR, lw=2, label="Python output"),
     ]
-    if not is_polygon:
+    if show_boundary:
         entries.append(Line2D([], [], color=BOUNDARY_COLOR, lw=2, label="Gaza boundary"))
     axes[1].legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.01),
                    ncol=len(entries), frameon=False)
@@ -67,7 +81,9 @@ def plot_comparison(reference, processed, boundary, title, reference_label, path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository_root", type=Path)
-    root = parser.parse_args().repository_root.resolve()
+    parser.add_argument("--buildings", action="store_true", help="Render only the DE-009 comparisons")
+    args = parser.parse_args()
+    root = args.repository_root.resolve()
     config = load_configuration(root)
     output = config.python_outputs["vector_path"]
     destination = root / "data/outputs/validation"
@@ -76,11 +92,26 @@ def main():
     selection = config.preprocessing["boundary"]
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
+    boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.buildings:
+        buildings = config.datasets["osm"]["layers"]["buildings"]
+        ref = buildings["qgis_reference"]
+        historical = gpd.read_file(ref["path"], layer=ref["layer"])
+        processed = gpd.read_file(output, layer=buildings["output_layer"])
+        for suffix, title, extent in (
+            ("", "DE-009 | OSM building footprints in Gaza", None),
+            ("-zoom", "DE-009 | Building footprints in a Gaza City sample", (638400, 3487150, 638900, 3487650)),
+        ):
+            plot_comparison(
+                historical, processed, boundary, title, "Historical QGIS output",
+                destination / f"de009-osm-buildings{suffix}.png", zoom=extent,
+            )
+        return
+
     raw = gpd.read_file(dataset["raw_path"], layer=layer["source_layer"])
     raw = raw.loc[raw[selection["field"]].eq(selection["value"])]
-    boundary = gpd.read_file(output, layer=layer["output_layer"])
     plot_comparison(raw, boundary, boundary, "DE-007 | Gaza boundary", "Filtered OCHA Admin 1",
-                    destination / "de007-gaza-boundary.png")
+                    destination / "de007-gaza-boundary.png", show_boundary=False)
 
     roads = config.datasets["osm"]["layers"]["roads"]
     ref = roads["qgis_reference"]
