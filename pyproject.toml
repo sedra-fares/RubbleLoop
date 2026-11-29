@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Spatial decision support for debris management and reconstruction in Gaza"
 readme = "README.md"
 requires-python = ">=3.12"
+dependencies = ["PyYAML>=6.0.4,<7"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

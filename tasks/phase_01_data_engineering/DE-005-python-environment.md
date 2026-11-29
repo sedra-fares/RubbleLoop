@@ -4,7 +4,7 @@
 - Phase: Data Engineering
 - Branch: `task/DE-005-python-environment`
 - Start date: 2026-11-29
-- Status: Implementation and validation complete. Pull request review pending.
+- Status: Complete. PR #2 merged into `main` on 2026-11-29 (merge commit `697a0f0`).
 - Pull request: [DE-005 — Python Environment Setup (#2)](https://github.com/sedra-fares/RubbleLoop/pull/2)
 
 ## Objective and motivation
@@ -87,4 +87,4 @@ Validation covered macOS arm64 with CPython 3.12.13. Windows, Linux, and other P
 
 ## Next steps and references
 
-Review the implementation and validation results in the pull request. See [setup](../../documentation/setup.md) for teammate installation instructions.
+See [DE-006](DE-006-data-configuration.md) for the configuration loader and its PyYAML dependency. See [setup](../../documentation/setup.md) for teammate installation instructions.

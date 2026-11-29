@@ -19,4 +19,4 @@ Spatial calculations are deterministic Python functions independent of the LLM. 
 
 The frontend can request map layers and statistics through FastAPI without invoking the LLM. Preprocessing runs separately from application startup. The application reads approved files through the shared data access layer.
 
-Existing QGIS outputs provide comparison points during validation. See [project structure](project_structure.md) for data locations.
+The dataset registry separates original inputs, QGIS comparison references, and planned Python outputs. Configuration can load before spatial inputs are available. Preprocessing tasks can check input availability separately. See the [configuration and data locations](project_structure.md#data-configuration).
