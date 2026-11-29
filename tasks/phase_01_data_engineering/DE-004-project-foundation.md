@@ -6,7 +6,7 @@
 - Start date: 2026-11-29
 - Implementation and validation completed: 2026-11-29
 - Status: Implementation and validation complete. Pull request review and merge pending.
-- Pull request: DE-004 — Project Foundation (targets `main`)
+- Pull request: [DE-004 — Project Foundation (#1)](https://github.com/sedra-fares/RubbleLoop/pull/1), targeting `main`
 
 ## Objective and motivation
 
@@ -38,6 +38,10 @@ Added the directory scaffold, editable-install configuration, dependency list, l
 - Parsed `pyproject.toml` with Python 3.12 and imported `rubbleloop` from `src/`. Confirmed the 11 dependency names matched the documented stack and the environment template contained comments only. Editable installation and dependency compatibility checks belong to DE-005.
 - Checked relative file links across all 12 Markdown files. Reviewed the 39 staged paths and ran `git diff --cached --check` successfully. The index contained only directory markers under `data/`, `logs/`, and `config/`. No tracked paths matched the ignore rules, and the staged-additions scan found no common credential signatures.
 
+## Historical documentation follow-up
+
+Expanded DE-001 through DE-003 using the planning debrief, inventory details retained in the request, official source references, and read-only inspection of the legacy files. Added [data sources](../../documentation/data_sources.md) and [limitations](../../documentation/limitations.md). The [reference record](DE-003-qgis-reference-preprocessing.md) preserves the reported OSM building count and the conflicting local count, and separates historical QGIS validation from outstanding checks and future Python verification.
+
 ## Challenges, limitations and unresolved issues
 
 The legacy QGIS project references filenames and relative paths in the exploration folder. One GeoPackage filename contains a literal newline, and the WorldPop GeoTIFF has a sidecar. A future copy should preserve original names and include the referenced outputs and sidecar. The [project structure](../../documentation/project_structure.md#pending-files) lists the deferred configuration and documentation files.
@@ -50,4 +54,4 @@ The legacy QGIS project references filenames and relative paths in the explorati
 
 ## Next steps and references
 
-Review the GitHub pull request. Merge after approval and record the pull request URL and review outcome. See the [setup guide](../../documentation/setup.md) for the upcoming DE-005 task.
+Review the GitHub pull request. Record the review outcome and merge after approval. See the [setup guide](../../documentation/setup.md) for the upcoming DE-005 task.

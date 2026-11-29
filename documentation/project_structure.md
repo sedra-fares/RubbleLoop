@@ -18,5 +18,7 @@ Git tracks directory markers for local data paths. Keep validation summaries int
 
 ## Pending files
 
-- `config/` contains a directory marker. The dataset registry and preprocessing settings files are pending source and method verification.
-- Dataset source documentation, the data dictionary, quality-check documentation, and a data limitations document are pending under `documentation/`. The [historical task records](../tasks/README.md) capture the available evidence in the meantime.
+- `config/datasets.yaml` and `config/preprocessing.yaml` are pending source and method verification.
+- `documentation/data_pipeline.md`, `documentation/data_dictionary.md`, and `documentation/quality_assurance.md` are pending reproducible inventory, preprocessing, and validation.
+
+See [data sources](data_sources.md), [limitations](limitations.md), and the [historical task records](../tasks/README.md) for the current evidence.
