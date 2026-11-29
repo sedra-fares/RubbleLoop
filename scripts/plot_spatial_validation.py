@@ -1,4 +1,4 @@
-"""Render local comparisons of the saved boundary and OSM layers."""
+"""Render local comparisons of the saved boundary, OSM, and UNOSAT layers."""
 
 import argparse
 from pathlib import Path
@@ -12,16 +12,46 @@ from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 
 from rubbleloop.core.config import load_configuration
+from rubbleloop.preprocessing.unosat_buildings import DAMAGE_CLASS_FIELD, DAMAGE_CRS
 
 DISPLAY_CRS = "EPSG:32636"
 REFERENCE_COLOR = "#A04429"
 PYTHON_COLOR = "#087E8B"
 BOUNDARY_COLOR = "#343F4D"
+DAMAGE_STYLES = {
+    1: ("1 · Destroyed", "#A92736"),
+    2: ("2 · Severe damage", "#C65C12"),
+    3: ("3 · Moderate damage", "#6952A6"),
+    4: ("4 · Possible damage", "#087E8B"),
+    6: ("6 · No visible damage", "#4F7B38"),
+    11: ("11 · Possible damage from adjacent impact or debris", "#A97A10"),
+}
+
+
+def plot_damage_points(ax, frame, size, outline):
+    known = frame[DAMAGE_CLASS_FIELD].isin(DAMAGE_STYLES)
+    groups = [(frame.loc[frame[DAMAGE_CLASS_FIELD].eq(code)], color)
+              for code, (_, color) in DAMAGE_STYLES.items()]
+    groups.append((frame.loc[~known], "#6C7380"))
+    for points, color in groups:
+        ax.scatter(
+            points.geometry.x, points.geometry.y, s=size,
+            facecolors="none" if outline else color,
+            edgecolors=color if outline else "none",
+            linewidths=0.4 if outline else 0, alpha=0.78,
+        )
+
+
+def horizontal_display(points):
+    # Display only XY on a temporary copy, without transforming heights.
+    return points.set_geometry(points.geometry.force_2d()).set_crs(
+        DAMAGE_CRS.sub_crs_list[0], allow_override=True
+    )
 
 
 def plot_comparison(
     reference, processed, boundary, title, reference_label, path, *,
-    show_boundary=True, zoom=None,
+    show_boundary=True, zoom=None, damage_classes=False,
 ):
     reference, processed, boundary = [
         frame.to_crs(DISPLAY_CRS) for frame in (reference, processed, boundary)
@@ -34,6 +64,10 @@ def plot_comparison(
         reference = reference.cx[min_x:max_x, min_y:max_y]
         processed = processed.cx[min_x:max_x, min_y:max_y]
         margin = 0
+    other_damage_class = damage_classes and any(
+        (~frame[DAMAGE_CLASS_FIELD].isin(DAMAGE_STYLES)).any()
+        for frame in (reference, processed)
+    )
     if reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
         reference, processed = reference.boundary, processed.boundary
     if zoom is not None:
@@ -49,10 +83,17 @@ def plot_comparison(
     for index, ax in enumerate(axes):
         if show_boundary:
             boundary.boundary.plot(ax=ax, color=BOUNDARY_COLOR, linewidth=0.9, zorder=3)
-        if index in (0, 2):
-            reference.plot(ax=ax, color=REFERENCE_COLOR, linewidth=line_width, alpha=0.85)
-        if index in (1, 2):
-            processed.plot(ax=ax, color=PYTHON_COLOR, linewidth=line_width, alpha=0.8)
+        if damage_classes:
+            size = 16 if zoom is not None else 1.8
+            if index in (0, 2):
+                plot_damage_points(ax, reference, size, outline=index == 2)
+            if index in (1, 2):
+                plot_damage_points(ax, processed, size * (0.32 if index == 2 else 1), outline=False)
+        else:
+            if index in (0, 2):
+                reference.plot(ax=ax, color=REFERENCE_COLOR, linewidth=line_width, alpha=0.85)
+            if index in (1, 2):
+                processed.plot(ax=ax, color=PYTHON_COLOR, linewidth=line_width, alpha=0.8)
         ax.set(xlim=(min_x - margin, max_x + margin), ylim=(min_y - margin, max_y + margin))
         ax.set_aspect("equal")
         ax.set_axis_off()
@@ -66,14 +107,27 @@ def plot_comparison(
     axes[0].set_title(f"{reference_label}\n{reference_count}")
     axes[1].set_title(f"Python output\n{processed_count}")
     axes[2].set_title(f"Overlay\n{len(reference):,} reference · {len(processed):,} Python")
-    entries = [
-        Line2D([], [], color=REFERENCE_COLOR, lw=2, label=reference_label),
-        Line2D([], [], color=PYTHON_COLOR, lw=2, label="Python output"),
-    ]
+    if damage_classes:
+        axes[2].set_title(axes[2].get_title() + "\nQGIS rings · Python dots")
+        entries = [
+            Line2D([], [], marker="o", linestyle="none", color=color, label=label)
+            for label, color in DAMAGE_STYLES.values()
+        ]
+        if other_damage_class:
+            entries.append(Line2D([], [], marker="o", linestyle="none", color="#6C7380",
+                                  label="Other code or missing"))
+    else:
+        entries = [
+            Line2D([], [], color=REFERENCE_COLOR, lw=2, label=reference_label),
+            Line2D([], [], color=PYTHON_COLOR, lw=2, label="Python output"),
+        ]
     if show_boundary:
         entries.append(Line2D([], [], color=BOUNDARY_COLOR, lw=2, label="Gaza boundary"))
-    axes[1].legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.01),
-                   ncol=len(entries), frameon=False)
+    if damage_classes:
+        fig.legend(handles=entries, loc="outside lower center", ncol=3, frameon=False)
+    else:
+        axes[1].legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.01),
+                       ncol=len(entries), frameon=False)
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
@@ -81,7 +135,9 @@ def plot_comparison(
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository_root", type=Path)
-    parser.add_argument("--buildings", action="store_true", help="Render only the DE-009 comparisons")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--buildings", action="store_true", help="Render only the DE-009 comparisons")
+    mode.add_argument("--unosat-buildings", action="store_true", help="Render only the DE-010 comparisons")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -93,6 +149,23 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.unosat_buildings:
+        damage = config.datasets["unosat_buildings"]["layers"]["building_damage"]
+        ref = damage["qgis_reference"]
+        historical = horizontal_display(gpd.read_file(ref["path"], layer=ref["layer"]))
+        processed = horizontal_display(gpd.read_file(output, layer=damage["output_layer"]))
+        for suffix, title, extent in (
+            ("", "DE-010 | UNOSAT building damage sites in Gaza", None),
+            ("-zoom", "DE-010 | UNOSAT damage sites in a Gaza City sample",
+             (638400, 3487150, 638900, 3487650)),
+        ):
+            plot_comparison(
+                historical, processed, boundary, title, "Historical QGIS output",
+                destination / f"de010-unosat-buildings{suffix}.png",
+                zoom=extent, damage_classes=True,
+            )
+        return
+
     if args.buildings:
         buildings = config.datasets["osm"]["layers"]["buildings"]
         ref = buildings["qgis_reference"]
