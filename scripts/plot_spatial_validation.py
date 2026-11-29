@@ -1,4 +1,4 @@
-"""Render local comparisons of the saved boundary, OSM, and UNOSAT layers."""
+"""Render local comparisons of the saved boundary and preprocessing layers."""
 
 import argparse
 from pathlib import Path
@@ -10,8 +10,11 @@ matplotlib.use("Agg")
 
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.colors import LogNorm
+from matplotlib.patches import Patch
 
 from rubbleloop.core.config import load_configuration
+from rubbleloop.preprocessing.unep_debris import DEBRIS_FIELD, read_debris_reference
 from rubbleloop.preprocessing.unosat_buildings import DAMAGE_CLASS_FIELD, DAMAGE_CRS
 from rubbleloop.preprocessing.unosat_roads import DAMAGE_CLASS_FIELD as ROAD_DAMAGE_FIELD
 
@@ -38,6 +41,21 @@ ROAD_DAMAGE_STYLES = {
 }
 MISSING_COLOR = "#667382"
 OTHER_COLOR = "#A97A10"
+DEBRIS_ZERO_COLOR = "#31ABC4"
+DEBRIS_GAP_COLOR = "#FAEBCF"
+DEBRIS_CMAP = "viridis"
+DEBRIS_REFERENCE_EDGE = "#ED7B38"
+
+
+def plot_debris(ax, frame, norm):
+    values = frame[DEBRIS_FIELD]
+    positive = frame.loc[values.gt(0)]
+    if not positive.empty:
+        positive.plot(ax=ax, column=DEBRIS_FIELD, cmap=DEBRIS_CMAP, norm=norm, linewidth=0)
+    for mask, color in ((values.isna(), MISSING_COLOR), (values.eq(0), DEBRIS_ZERO_COLOR)):
+        cells = frame.loc[mask]
+        if not cells.empty:
+            cells.plot(ax=ax, color=color, linewidth=0)
 
 
 def plot_damage_layer(ax, frame, field, styles, size, outline):
@@ -69,11 +87,16 @@ def horizontal_display(points):
 
 def plot_comparison(
     reference, processed, boundary, title, reference_label, path, *,
-    show_boundary=True, zoom=None, damage_styles=None, damage_field=DAMAGE_CLASS_FIELD,
+    show_boundary=True, zoom=None, damage_styles=None, damage_field=DAMAGE_CLASS_FIELD, debris=False,
 ):
     reference, processed, boundary = [
         frame.to_crs(DISPLAY_CRS) for frame in (reference, processed, boundary)
     ]
+    if debris:
+        positives = [frame.loc[frame[DEBRIS_FIELD].gt(0), DEBRIS_FIELD]
+                     for frame in (reference, processed)]
+        norm = LogNorm(vmin=min(values.min() for values in positives),
+                       vmax=max(values.max() for values in positives))
     if zoom is None:
         min_x, min_y, max_x, max_y = boundary.total_bounds
         margin = 0.06 * (max_y - min_y)
@@ -88,9 +111,11 @@ def plot_comparison(
             (frame[damage_field].notna() & ~frame[damage_field].isin(damage_styles)).any()
             for frame in (reference, processed)
         )
-    if reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
+    if not debris and reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
         reference, processed = reference.boundary, processed.boundary
-    if zoom is not None:
+    if debris and zoom is not None:
+        line_width, bar_length, bar_label = 0.35, 500, "500 m"
+    elif zoom is not None:
         line_width, bar_length, bar_label = 0.65, 100, "100 m"
     elif not show_boundary:
         line_width, bar_length, bar_label = 1.9, 5000, "5 km"
@@ -101,9 +126,18 @@ def plot_comparison(
     fig.patch.set_facecolor("#F4F7FA")
     fig.suptitle(title, fontsize=19, fontweight="bold")
     for index, ax in enumerate(axes):
+        if debris:
+            boundary.plot(ax=ax, color=DEBRIS_GAP_COLOR, linewidth=0)
         if show_boundary:
             boundary.boundary.plot(ax=ax, color=BOUNDARY_COLOR, linewidth=0.9, zorder=3)
-        if damage_styles:
+        if debris:
+            plot_debris(ax, reference if index == 0 else processed, norm)
+            if index == 2:
+                reference.boundary.plot(
+                    ax=ax, color=DEBRIS_REFERENCE_EDGE, linewidth=0.45 if zoom else 0.2,
+                    linestyle="--", alpha=0.75,
+                )
+        elif damage_styles:
             size = line_width if damage_field == ROAD_DAMAGE_FIELD else (16 if zoom is not None else 1.8)
             if index in (0, 2):
                 ref_size = 2 * size if index == 2 and damage_field == ROAD_DAMAGE_FIELD else size
@@ -129,7 +163,19 @@ def plot_comparison(
     axes[0].set_title(f"{reference_label}\n{reference_count}")
     axes[1].set_title(f"Python output\n{processed_count}")
     axes[2].set_title(f"Overlay\n{len(reference):,} reference · {len(processed):,} Python")
-    if damage_styles:
+    if debris:
+        axes[2].set_title(axes[2].get_title() + "\nPython fill · QGIS outlines")
+        fig.colorbar(
+            plt.cm.ScalarMappable(norm=norm, cmap=DEBRIS_CMAP), ax=axes,
+            location="bottom", shrink=0.55, pad=0.025, label="Estimated metric tonnes per cell (log scale)",
+        )
+        entries = [
+            Patch(facecolor=MISSING_COLOR, label="Missing estimate"),
+            Patch(facecolor=DEBRIS_ZERO_COLOR, label="Zero (none observed)"),
+            Patch(facecolor=DEBRIS_GAP_COLOR, label="No hexagon coverage"),
+            Line2D([], [], color=DEBRIS_REFERENCE_EDGE, linestyle="--", label="QGIS outline"),
+        ]
+    elif damage_styles:
         if damage_field != ROAD_DAMAGE_FIELD:
             axes[2].set_title(axes[2].get_title() + "\nQGIS rings · Python dots")
         else:
@@ -151,7 +197,9 @@ def plot_comparison(
         ]
     if show_boundary:
         entries.append(Line2D([], [], color=BOUNDARY_COLOR, lw=2, label="Gaza boundary"))
-    if damage_styles:
+    if debris:
+        fig.legend(handles=entries, loc="outside lower center", ncol=5, frameon=False)
+    elif damage_styles:
         fig.legend(handles=entries, loc="outside lower center", ncol=3, frameon=False)
     else:
         axes[1].legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.01),
@@ -167,6 +215,7 @@ def main():
     mode.add_argument("--buildings", action="store_true", help="Render only the DE-009 comparisons")
     mode.add_argument("--unosat-buildings", action="store_true", help="Render only the DE-010 comparisons")
     mode.add_argument("--unosat-roads", action="store_true", help="Render only the DE-011 comparisons")
+    mode.add_argument("--unep-debris", action="store_true", help="Render only the DE-012 comparisons")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -178,6 +227,22 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.unep_debris:
+        layer = config.datasets["unep"]["layers"]["debris"]
+        ref = layer["qgis_reference"]
+        historical = read_debris_reference(ref["path"], ref["layer"])
+        processed = gpd.read_file(output, layer=layer["output_layer"])
+        for suffix, title, extent in (
+            ("", "DE-012 | UNEP debris estimates in Gaza", None),
+            ("-zoom", "DE-012 | Debris estimates and a coastal coverage gap",
+             (615500, 3464100, 617600, 3467300)),
+        ):
+            plot_comparison(
+                historical, processed, boundary, title, "Historical QGIS output",
+                destination / f"de012-unep-debris{suffix}.png", zoom=extent, debris=True,
+            )
+        return
+
     if args.unosat_roads:
         damage = config.datasets["unosat_roads"]["layers"]["road_damage"]
         ref = damage["qgis_reference"]

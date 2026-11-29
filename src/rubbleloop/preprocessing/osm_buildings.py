@@ -6,25 +6,10 @@ from pathlib import Path
 import geopandas as gpd
 from pyogrio import read_info
 from pyproj import CRS
-from shapely.geometry import MultiPolygon
 
 from rubbleloop.core.config import load_configuration
 from rubbleloop.preprocessing.osm import COVERAGE_TOLERANCE_DEGREES, compare_reference
-
-
-def _polygon_parts(geometry):
-    if geometry.geom_type == "Polygon" and not geometry.is_empty:
-        yield geometry
-    elif geometry.geom_type in {"MultiPolygon", "GeometryCollection"}:
-        for part in geometry.geoms:
-            yield from _polygon_parts(part)
-
-
-def clip_buildings(buildings: gpd.GeoDataFrame, boundary: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Keep polygonal intersections and preserve each footprint's source attributes."""
-    clipped = gpd.clip(buildings, boundary, sort=True)
-    clipped.geometry = clipped.geometry.map(lambda geom: MultiPolygon(list(_polygon_parts(geom))))
-    return clipped.loc[~clipped.geometry.is_empty].copy()
+from rubbleloop.preprocessing.polygons import clip_polygons as clip_buildings
 
 
 def validate_buildings(buildings: gpd.GeoDataFrame, boundary, expected_crs: CRS) -> None:
