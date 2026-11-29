@@ -1,0 +1,13 @@
+# Compatibility and dependency versions will be verified in DE-005.
+geopandas
+shapely
+pyogrio
+pyproj
+rasterio
+pandas
+numpy
+mcp
+fastapi
+streamlit
+folium
+pytest
