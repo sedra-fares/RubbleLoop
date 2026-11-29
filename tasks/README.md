@@ -1,0 +1,20 @@
+# Task workflow
+
+Each task has a Markdown record in its phase directory. DE-001 through DE-003 document work performed before Git initialization. Their records capture the available evidence, outputs, and remaining work. The historical exception covers branches and pull requests for that earlier work. Any new implementation that follows up on a historical task takes its own branch and pull request.
+
+## New implementation tasks
+
+Use a dedicated branch named `task/<task-id>-<short-description>` and a separate pull request targeting `main` for every new task.
+
+1. Fetch the latest `main` with `git fetch origin main`.
+2. Create the task branch from `origin/main`, for example `git switch -c task/DE-005-python-environment origin/main`.
+3. Implement and validate the task on that branch. Record the commands, results, and open issues in its task file.
+4. Commit and push the task branch after approval where required. Open a pull request targeting `main`.
+5. Add the pull request link to the task record and merge after review and approval.
+
+## Phase 01 — Data Engineering
+
+- [DE-001 — Dataset Collection](phase_01_data_engineering/DE-001-dataset-collection.md) (historical)
+- [DE-002 — Initial QGIS Inventory and Exploration](phase_01_data_engineering/DE-002-qgis-inventory.md) (historical)
+- [DE-003 — QGIS Reference Preprocessing](phase_01_data_engineering/DE-003-qgis-reference-preprocessing.md) (historical)
+- [DE-004 — Project Foundation](phase_01_data_engineering/DE-004-project-foundation.md)

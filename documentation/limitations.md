@@ -1,0 +1,10 @@
+# Data and analysis limitations
+
+- **Debris estimates.** UNEP values are modelled quantities in metric tonnes. Missing estimates and areas outside the grid leave unknown coverage. Retaining the original estimates in clipped boundary cells leaves uncertainty about how much debris lies inside Gaza or within an individual reporting area. Avoid double counting cells assigned to adjoining areas.
+- **Damage assessments.** Satellite-visible UNOSAT building and road damage supports screening. Structural safety and road passability require separate verification. A no-visible-damage class describes the assessment and does not certify current conditions.
+- **Temporal mismatch.** The July 2025 UNEP and UNOSAT assessments, WorldPop 2025 model estimates, and November 2026 OSM snapshot describe different timeframes. Apparent disagreement may reflect changes between sources as well as different methods.
+- **Overlapping indicators.** UNEP debris estimates and UNOSAT building damage can reflect the same underlying damage. Check overlap and dependence before combining indicators or weighting them in a score.
+- **Population.** WorldPop models population per cell. It cannot establish verified current population or displacement. The source grid leaves a small southern boundary sliver uncovered. Pixel-center and all-touched totals quantify boundary-rule sensitivity only.
+- **Missing values.** Preserve unknown debris estimates, missing road classes, and raster NoData. Treat zero as a known value when the source explicitly supplies it.
+- **Facilities and recycling.** Verify whether mapped critical facilities operate and what services they provide. Recycling suitability, material composition, contamination, and safe clearance conditions require additional evidence.
+- **Validation.** Resolve the conflicting OSM building reference counts and complete the remaining geometry, containment, duplicate, and raster pixel checks in [DE-003](../tasks/phase_01_data_engineering/DE-003-qgis-reference-preprocessing.md). The reproducible Python inventory and reference comparison are future work. Verify source versions and checksums before using shared copies.
