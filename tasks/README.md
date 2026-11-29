@@ -21,3 +21,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-005 — Python Environment Setup](phase_01_data_engineering/DE-005-python-environment.md)
 - [DE-006 — Data Configuration](phase_01_data_engineering/DE-006-data-configuration.md)
 - [DE-007 — Gaza Boundary Preprocessing](phase_01_data_engineering/DE-007-gaza-boundary-preprocessing.md)
+- [DE-008 — OSM Roads Preprocessing](phase_01_data_engineering/DE-008-osm-roads-preprocessing.md)
