@@ -5,7 +5,7 @@
 - Branch: `task/DE-004-project-foundation`
 - Start date: 2026-11-29
 - Implementation and validation completed: 2026-11-29
-- Status: Implementation and validation complete. Pull request review and merge pending.
+- Status: Complete. PR #1 merged into `main` on 2026-11-29 (merge commit `1e209cc`).
 - Pull request: [DE-004 — Project Foundation (#1)](https://github.com/sedra-fares/RubbleLoop/pull/1), targeting `main`
 
 ## Objective and motivation
@@ -35,7 +35,7 @@ Added the directory scaffold, editable-install configuration, dependency list, l
 - Verified the clone root, remote URL, and active task branch. The final `git fetch origin` confirmed that `origin/main` still pointed to the expected bootstrap commit `25afd60`.
 - During initial foundation setup, compared before-and-after SHA-256 file manifests and directory paths for the legacy project. All 170 entries matched, including the raw data, QGIS project, and existing reference files.
 - Used `git check-ignore --no-index` to verify 156 legacy file paths mapped to repository-relative locations, 10 representative dataset and output paths, and 11 credential paths were ignored. Verified 25 intended paths remained trackable, including directory markers, the environment template, and small GeoJSON fixtures.
-- Parsed `pyproject.toml` with Python 3.12 and imported `rubbleloop` from `src/`. Confirmed the 11 dependency names matched the documented stack and the environment template contained comments only. Editable installation and dependency compatibility checks belong to DE-005.
+- Parsed `pyproject.toml` with Python 3.12 and imported `rubbleloop` from `src/`. Confirmed the 12 direct dependency names matched the documented stack and the environment template contained comments only. Editable installation and dependency compatibility checks belong to DE-005.
 - Checked relative file links across all 12 Markdown files. Reviewed the 39 staged paths and ran `git diff --cached --check` successfully. The index contained only directory markers under `data/`, `logs/`, and `config/`. No tracked paths matched the ignore rules, and the staged-additions scan found no common credential signatures.
 
 ## Historical documentation follow-up
@@ -50,8 +50,8 @@ The legacy QGIS project references filenames and relative paths in the explorati
 
 - Updated the bootstrap `README.md`.
 - Added `.gitignore`, `.env.example`, `pyproject.toml`, `requirements.txt`, and `src/rubbleloop/__init__.py`.
-- Added six foundation guides in `documentation/`, the task workflow, DE-001 through DE-003 historical records, this record, and directory markers listed in the [project structure](../../documentation/project_structure.md).
+- Added eight guides in `documentation/` across the two PR commits, the task workflow, DE-001 through DE-003 historical records, this record, and directory markers listed in the [project structure](../../documentation/project_structure.md).
 
 ## Next steps and references
 
-Review the GitHub pull request. Record the review outcome and merge after approval. See the [setup guide](../../documentation/setup.md) for the upcoming DE-005 task.
+See [DE-005](DE-005-python-environment.md) for environment setup and dependency verification.
