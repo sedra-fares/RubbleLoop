@@ -25,3 +25,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-009 — OSM Buildings Preprocessing](phase_01_data_engineering/DE-009-osm-buildings-preprocessing.md)
 - [DE-010 — UNOSAT Buildings Damage Preprocessing](phase_01_data_engineering/DE-010-unosat-buildings-preprocessing.md)
 - [DE-011 — UNOSAT Roads Damage Preprocessing](phase_01_data_engineering/DE-011-unosat-roads-preprocessing.md)
+- [DE-012 — UNEP Debris Preprocessing](phase_01_data_engineering/DE-012-unep-debris-preprocessing.md)
