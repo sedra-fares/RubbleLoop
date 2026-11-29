@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-009-osm-buildings-preprocessing`
 - Date: 2026-11-30
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-009 — OSM Buildings Preprocessing (#6)](https://github.com/sedra-fares/RubbleLoop/pull/6)
 
 ## Method
 
