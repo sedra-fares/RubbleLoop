@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-011-unosat-roads-preprocessing`
 - Date: 2026-11-30
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-011 — UNOSAT Roads Damage Preprocessing (#8)](https://github.com/sedra-fares/RubbleLoop/pull/8)
 
 ## Method
 
