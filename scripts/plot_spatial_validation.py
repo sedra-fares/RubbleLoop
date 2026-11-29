@@ -13,6 +13,7 @@ from matplotlib.lines import Line2D
 
 from rubbleloop.core.config import load_configuration
 from rubbleloop.preprocessing.unosat_buildings import DAMAGE_CLASS_FIELD, DAMAGE_CRS
+from rubbleloop.preprocessing.unosat_roads import DAMAGE_CLASS_FIELD as ROAD_DAMAGE_FIELD
 
 DISPLAY_CRS = "EPSG:32636"
 REFERENCE_COLOR = "#A04429"
@@ -28,18 +29,35 @@ DAMAGE_STYLES = {
 }
 
 
-def plot_damage_points(ax, frame, size, outline):
-    known = frame[DAMAGE_CLASS_FIELD].isin(DAMAGE_STYLES)
-    groups = [(frame.loc[frame[DAMAGE_CLASS_FIELD].eq(code)], color)
-              for code, (_, color) in DAMAGE_STYLES.items()]
-    groups.append((frame.loc[~known], "#6C7380"))
-    for points, color in groups:
-        ax.scatter(
-            points.geometry.x, points.geometry.y, s=size,
-            facecolors="none" if outline else color,
-            edgecolors=color if outline else "none",
-            linewidths=0.4 if outline else 0, alpha=0.78,
-        )
+ROAD_DAMAGE_STYLES = {
+    1: ("1 · Destroyed", "#A92736"),
+    2: ("2 · Severely affected", "#C65C12"),
+    3: ("3 · Moderately affected", "#6952A6"),
+    4: ("4 · Obstacles", "#087E8B"),
+    5: ("5 · No visible damage", "#4F7B38"),
+}
+MISSING_COLOR = "#667382"
+OTHER_COLOR = "#A97A10"
+
+
+def plot_damage_layer(ax, frame, field, styles, size, outline):
+    values = frame[field]
+    groups = [(values.eq(code), color) for code, (_, color) in styles.items()]
+    groups.extend([(values.isna(), MISSING_COLOR),
+                   (values.notna() & ~values.isin(styles), OTHER_COLOR)])
+    for mask, color in groups:
+        features = frame.loc[mask]
+        if features.empty:
+            continue
+        if field == ROAD_DAMAGE_FIELD:
+            features.plot(ax=ax, color=color, linewidth=size, alpha=0.78)
+        else:
+            ax.scatter(
+                features.geometry.x, features.geometry.y, s=size,
+                facecolors="none" if outline else color,
+                edgecolors=color if outline else "none",
+                linewidths=0.4 if outline else 0, alpha=0.78,
+            )
 
 
 def horizontal_display(points):
@@ -51,7 +69,7 @@ def horizontal_display(points):
 
 def plot_comparison(
     reference, processed, boundary, title, reference_label, path, *,
-    show_boundary=True, zoom=None, damage_classes=False,
+    show_boundary=True, zoom=None, damage_styles=None, damage_field=DAMAGE_CLASS_FIELD,
 ):
     reference, processed, boundary = [
         frame.to_crs(DISPLAY_CRS) for frame in (reference, processed, boundary)
@@ -64,10 +82,12 @@ def plot_comparison(
         reference = reference.cx[min_x:max_x, min_y:max_y]
         processed = processed.cx[min_x:max_x, min_y:max_y]
         margin = 0
-    other_damage_class = damage_classes and any(
-        (~frame[DAMAGE_CLASS_FIELD].isin(DAMAGE_STYLES)).any()
-        for frame in (reference, processed)
-    )
+    if damage_styles:
+        missing_class = any(frame[damage_field].isna().any() for frame in (reference, processed))
+        other_class = any(
+            (frame[damage_field].notna() & ~frame[damage_field].isin(damage_styles)).any()
+            for frame in (reference, processed)
+        )
     if reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
         reference, processed = reference.boundary, processed.boundary
     if zoom is not None:
@@ -83,12 +103,14 @@ def plot_comparison(
     for index, ax in enumerate(axes):
         if show_boundary:
             boundary.boundary.plot(ax=ax, color=BOUNDARY_COLOR, linewidth=0.9, zorder=3)
-        if damage_classes:
-            size = 16 if zoom is not None else 1.8
+        if damage_styles:
+            size = line_width if damage_field == ROAD_DAMAGE_FIELD else (16 if zoom is not None else 1.8)
             if index in (0, 2):
-                plot_damage_points(ax, reference, size, outline=index == 2)
+                ref_size = 2 * size if index == 2 and damage_field == ROAD_DAMAGE_FIELD else size
+                plot_damage_layer(ax, reference, damage_field, damage_styles, ref_size, outline=index == 2)
             if index in (1, 2):
-                plot_damage_points(ax, processed, size * (0.32 if index == 2 else 1), outline=False)
+                output_size = size * (0.4 if index == 2 else 1)
+                plot_damage_layer(ax, processed, damage_field, damage_styles, output_size, outline=False)
         else:
             if index in (0, 2):
                 reference.plot(ax=ax, color=REFERENCE_COLOR, linewidth=line_width, alpha=0.85)
@@ -107,15 +129,21 @@ def plot_comparison(
     axes[0].set_title(f"{reference_label}\n{reference_count}")
     axes[1].set_title(f"Python output\n{processed_count}")
     axes[2].set_title(f"Overlay\n{len(reference):,} reference · {len(processed):,} Python")
-    if damage_classes:
-        axes[2].set_title(axes[2].get_title() + "\nQGIS rings · Python dots")
+    if damage_styles:
+        if damage_field != ROAD_DAMAGE_FIELD:
+            axes[2].set_title(axes[2].get_title() + "\nQGIS rings · Python dots")
+        else:
+            axes[2].set_title(axes[2].get_title() + "\nQGIS wide · Python thin")
         entries = [
             Line2D([], [], marker="o", linestyle="none", color=color, label=label)
-            for label, color in DAMAGE_STYLES.values()
+            for label, color in damage_styles.values()
         ]
-        if other_damage_class:
-            entries.append(Line2D([], [], marker="o", linestyle="none", color="#6C7380",
-                                  label="Other code or missing"))
+        if missing_class:
+            entries.append(Line2D([], [], marker="o", linestyle="none", color=MISSING_COLOR,
+                                  label="Missing classification"))
+        if other_class:
+            entries.append(Line2D([], [], marker="o", linestyle="none", color=OTHER_COLOR,
+                                  label="Other class code"))
     else:
         entries = [
             Line2D([], [], color=REFERENCE_COLOR, lw=2, label=reference_label),
@@ -123,7 +151,7 @@ def plot_comparison(
         ]
     if show_boundary:
         entries.append(Line2D([], [], color=BOUNDARY_COLOR, lw=2, label="Gaza boundary"))
-    if damage_classes:
+    if damage_styles:
         fig.legend(handles=entries, loc="outside lower center", ncol=3, frameon=False)
     else:
         axes[1].legend(handles=entries, loc="upper center", bbox_to_anchor=(0.5, 0.01),
@@ -138,6 +166,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--buildings", action="store_true", help="Render only the DE-009 comparisons")
     mode.add_argument("--unosat-buildings", action="store_true", help="Render only the DE-010 comparisons")
+    mode.add_argument("--unosat-roads", action="store_true", help="Render only the DE-011 comparisons")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -149,6 +178,23 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.unosat_roads:
+        damage = config.datasets["unosat_roads"]["layers"]["road_damage"]
+        ref = damage["qgis_reference"]
+        historical = gpd.read_file(ref["path"], layer=ref["layer"])
+        processed = gpd.read_file(output, layer=damage["output_layer"])
+        for suffix, title, extent in (
+            ("", "DE-011 | UNOSAT road damage in Gaza", None),
+            ("-zoom", "DE-011 | UNOSAT road damage in a Gaza City sample",
+             (638400, 3487150, 638900, 3487650)),
+        ):
+            plot_comparison(
+                historical, processed, boundary, title, "Historical QGIS output",
+                destination / f"de011-unosat-roads{suffix}.png", zoom=extent,
+                damage_styles=ROAD_DAMAGE_STYLES, damage_field=ROAD_DAMAGE_FIELD,
+            )
+        return
+
     if args.unosat_buildings:
         damage = config.datasets["unosat_buildings"]["layers"]["building_damage"]
         ref = damage["qgis_reference"]
@@ -162,7 +208,7 @@ def main():
             plot_comparison(
                 historical, processed, boundary, title, "Historical QGIS output",
                 destination / f"de010-unosat-buildings{suffix}.png",
-                zoom=extent, damage_classes=True,
+                zoom=extent, damage_styles=DAMAGE_STYLES,
             )
         return
 
