@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-013-worldpop-preprocessing`
 - Date: 2026-11-30
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-013 — WorldPop Population Preprocessing (#10)](https://github.com/sedra-fares/RubbleLoop/pull/10)
 
 ## Method
 
