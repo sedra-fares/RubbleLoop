@@ -9,4 +9,4 @@
 | Testing | pytest |
 | Environment and collaboration | Python venv, pip, Git, GitHub |
 
-QGIS is used for exploration and reference outputs. Production preprocessing runs in Python. The LLM provider and verified dependency versions remain open. See [setup](setup.md) for the planned Python environment.
+QGIS is used for exploration and reference outputs. Production preprocessing runs in Python. The LLM provider remains open. See the [DE-005 version record](../tasks/phase_01_data_engineering/DE-005-python-environment.md) for the versions tested on macOS arm64 and [setup](setup.md) for installation.

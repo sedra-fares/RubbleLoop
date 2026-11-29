@@ -1,13 +1,13 @@
-# Compatibility and dependency versions will be verified in DE-005.
-geopandas
-shapely
-pyogrio
-pyproj
-rasterio
-pandas
-numpy
-mcp
-fastapi
-streamlit
-folium
-pytest
+# Tested direct dependencies. Transitive dependencies are resolved by pip.
+geopandas==1.2.0
+shapely==2.2.0
+pyogrio==0.13.0
+pyproj==3.8.0
+rasterio==1.5.2
+pandas==3.1.1
+numpy==2.5.5
+mcp==2.3.0
+fastapi==0.165.0
+streamlit==1.67.0
+folium==1.0.0
+pytest==9.2.0
