@@ -3,6 +3,7 @@
 - Branch: `task/DE-007-gaza-boundary-preprocessing`
 - Date: 2026-11-30
 - Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-007 — Gaza Boundary Preprocessing (#4)](https://github.com/sedra-fares/RubbleLoop/pull/4)
 
 ## Inputs and preparation
 
