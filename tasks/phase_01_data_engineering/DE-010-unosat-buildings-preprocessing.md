@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-010-unosat-buildings-preprocessing`
 - Date: 2026-11-30
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-010 — UNOSAT Buildings Damage Preprocessing (#7)](https://github.com/sedra-fares/RubbleLoop/pull/7)
 
 ## Method
 
