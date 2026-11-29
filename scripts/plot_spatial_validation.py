@@ -5,18 +5,22 @@ from pathlib import Path
 
 import geopandas as gpd
 import matplotlib
+import numpy as np
+import rasterio
 
 matplotlib.use("Agg")
 
 from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.colors import LogNorm
+from matplotlib.colors import ListedColormap, LogNorm, Normalize
 from matplotlib.patches import Patch
+from shapely.geometry import box
 
 from rubbleloop.core.config import load_configuration
 from rubbleloop.preprocessing.unep_debris import DEBRIS_FIELD, read_debris_reference
 from rubbleloop.preprocessing.unosat_buildings import DAMAGE_CLASS_FIELD, DAMAGE_CRS
 from rubbleloop.preprocessing.unosat_roads import DAMAGE_CLASS_FIELD as ROAD_DAMAGE_FIELD
+from rubbleloop.preprocessing.worldpop import compare_pixels
 
 DISPLAY_CRS = "EPSG:32636"
 REFERENCE_COLOR = "#A04429"
@@ -208,6 +212,67 @@ def plot_comparison(
     plt.close(fig)
 
 
+def plot_population(reference, processed, boundary, path, *, zoom=None):
+    comparison = compare_pixels(processed, reference)
+    qgis, python = reference.read(1, masked=True), processed.read(1, masked=True)
+    ref_mask, out_mask = np.ma.getmaskarray(qgis), np.ma.getmaskarray(python)
+    extent = (processed.bounds.left, processed.bounds.right, processed.bounds.bottom, processed.bounds.top)
+    norm = Normalize(vmin=0, vmax=max(float(qgis.max()), float(python.max())))
+    cmap = "magma"
+    nodata, zero, equal, qgis_only, python_only = "#CFD8E3", "#36B5D4", "#7BB68A", "#DA9032", "#9064AA"
+    fig, axes = plt.subplots(1, 3, figsize=(12, 7.1), layout="constrained")
+    fig.patch.set_facecolor("#F4F7FA")
+    title = "DE-013 | WorldPop population estimates" if zoom is None else "DE-013 | Southern raster edge"
+    fig.suptitle(title, fontsize=19, fontweight="bold")
+    for ax, values in zip(axes[:2], (qgis, python)):
+        mask = np.ma.getmaskarray(values)
+        ax.imshow(~mask, extent=extent, cmap=ListedColormap([nodata, zero]),
+                  vmin=0, vmax=1, interpolation="nearest")
+        ax.imshow(np.ma.masked_where(mask | (values.data <= 0), values.data),
+                  extent=extent, cmap=cmap, norm=norm, interpolation="nearest")
+    axes[0].set_title("Historical QGIS")
+    axes[1].set_title("Python · pixel-center")
+    common = ~ref_mask & ~out_mask
+    categories = np.where(common, 1, np.where(~ref_mask, 2, np.where(~out_mask, 3, 0)))
+    axes[2].imshow(categories, extent=extent, cmap=ListedColormap([nodata, equal, qgis_only, python_only]),
+                   vmin=0, vmax=3, interpolation="nearest")
+    differences = python.data.astype(np.float64) - qgis.data
+    maximum = comparison["maximum_absolute_difference"]
+    if maximum:
+        delta = axes[2].imshow(np.ma.masked_where(~common | (differences == 0), differences),
+                               extent=extent, cmap="RdBu_r", vmin=-maximum, vmax=maximum,
+                               interpolation="nearest")
+        fig.colorbar(delta, ax=axes[2], location="bottom", shrink=0.75, label="Python − QGIS")
+    axes[2].set_title(f"Pixel-wise difference\n{comparison['value_mismatches']:,} values · "
+                      f"{comparison['mask_mismatches']:,} masks differ")
+    for ax in axes:
+        boundary.boundary.plot(ax=ax, color=BOUNDARY_COLOR, linewidth=0.9)
+        if zoom is None:
+            west, east, south, north = extent
+        else:
+            west, east, south, north = zoom
+            ax.axhline(processed.bounds.bottom, color="#BE583A", linestyle="--", linewidth=0.9)
+        ax.set(xlim=(west, east), ylim=(south, north))
+        ax.set_aspect(1 / np.cos(np.deg2rad((south + north) / 2)))
+        ax.set_axis_off()
+    entries = [
+        Patch(facecolor=nodata, label="NoData"),
+        Patch(facecolor=zero, label="Valid zero"),
+        Patch(facecolor=equal, label="Equal valid pixels"),
+        Line2D([], [], color=BOUNDARY_COLOR, label="Gaza boundary"),
+    ]
+    if comparison["mask_mismatches"]:
+        entries.extend([Patch(facecolor=qgis_only, label="QGIS valid only"),
+                        Patch(facecolor=python_only, label="Python valid only")])
+    if zoom is not None:
+        entries.append(Line2D([], [], color="#BE583A", linestyle="--", label="Source raster edge"))
+    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=axes, location="bottom",
+                 shrink=0.7, pad=0.025, label="Modelled people per valid pixel")
+    fig.legend(handles=entries, loc="outside lower center", ncol=4, frameon=False)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository_root", type=Path)
@@ -216,6 +281,7 @@ def main():
     mode.add_argument("--unosat-buildings", action="store_true", help="Render only the DE-010 comparisons")
     mode.add_argument("--unosat-roads", action="store_true", help="Render only the DE-011 comparisons")
     mode.add_argument("--unep-debris", action="store_true", help="Render only the DE-012 comparisons")
+    mode.add_argument("--worldpop", action="store_true", help="Render only the DE-013 comparisons")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -227,6 +293,21 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.worldpop:
+        dataset = config.datasets["worldpop"]
+        ref = dataset["layers"]["population"]["qgis_reference"]
+        with rasterio.open(ref["path"]) as historical, rasterio.open(config.python_outputs["raster_path"]) as processed:
+            boundary = boundary.to_crs(processed.crs)
+            plot_population(historical, processed, boundary, destination / "de013-worldpop.png")
+            with rasterio.open(dataset["raw_path"]) as source:
+                gap = boundary.geometry.iloc[0].difference(box(*source.bounds))
+            if not gap.is_empty:
+                x, _ = gap.representative_point().coords[0]
+                south = processed.bounds.bottom
+                plot_population(historical, processed, boundary, destination / "de013-worldpop-south.png",
+                                zoom=(x - 0.00085, x + 0.00085, south - 0.00013, south + 0.0012))
+        return
+
     if args.unep_debris:
         layer = config.datasets["unep"]["layers"]["debris"]
         ref = layer["qgis_reference"]
