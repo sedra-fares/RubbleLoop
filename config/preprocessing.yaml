@@ -1,0 +1,19 @@
+boundary:
+  dataset: ocha
+  layer: admin1
+  field: adm1_pcode
+  value: PS02
+
+preserve_source_missing_values: true
+
+unep:
+  boundary_cell_estimates: retain_original
+
+worldpop:
+  mask_rule: pixel_center
+  grid_alignment: native
+  preserve_source_nodata: true
+
+output_formats:
+  vector: GPKG
+  raster: GTiff

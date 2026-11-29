@@ -1,0 +1,90 @@
+# Paths are relative to the repository root. Local datasets are supplied separately.
+datasets:
+  osm:
+    raw_path: data/raw/osm/israel-and-palestine-261126-free/israel-and-palestine.gpkg
+    kind: vector
+    layers:
+      roads:
+        source_layer: gis_osm_roads_free
+        source_crs: OGC:CRS84
+        source_geometry: LineString
+        source_attributes: [osm_id, fclass, name, ref, oneway, maxspeed, layer, bridge, tunnel]
+        qgis_reference:
+          path: data/reference/qgis/rubble_loop.gpkg
+          layer: osm_roads_gaza
+        output_layer: osm_roads_gaza
+      buildings:
+        source_layer: gis_osm_buildings_a_free
+        source_crs: OGC:CRS84
+        source_geometry: MultiPolygon
+        source_attributes: [osm_id, fclass, name, type]
+        qgis_reference:
+          path: data/reference/qgis/rubble_loop.gpkg
+          layer: osm_buildings_gaza
+        output_layer: osm_buildings_gaza
+  unosat_buildings:
+    raw_path: data/raw/unosat_buildings/UNOSAT_GazaStrip_CDA_08July2025.gdb
+    kind: vector
+    layers:
+      building_damage:
+        source_layer: Damage_Sites_GazaStrip_20250708
+        source_crs: WGS 84 horizontal + EGM96 height
+        source_geometry: Point Z
+        source_attributes: [SiteID, Main_Damage_Site_Class_13]
+        qgis_reference:
+          path: data/reference/qgis/rubble_loop.gpkg
+          layer: unosat_buildings_gaza
+        output_layer: unosat_buildings_gaza
+  unosat_roads:
+    raw_path: data/raw/unosat_roads/CE20231007PSE_UNOSAT_OCHA_GazaStrip_RoadCDA_20250708_GDB_v1.gdb
+    kind: vector
+    layers:
+      road_damage:
+        source_layer: UNOSAT_Gaza_RoadCDA_OCHA_Road_Assessment_20250708
+        source_crs: EPSG:3857
+        source_geometry: MultiLineString Z
+        source_attributes: [RoadType, SensorDate3, Classification3, DamageStatus3, Governorate, Length_m, Length_km]
+        qgis_reference:
+          path: data/reference/qgis/rubble_loop.gpkg
+          layer: unosat_roads_gaza
+        output_layer: unosat_roads_gaza
+  unep:
+    raw_path: data/raw/unep_debris/gaza_debris_0725.gpkg
+    kind: vector
+    layers:
+      debris:
+        source_layer: gaza_debris_0725
+        source_crs: EPSG:32636
+        source_geometry: Polygon
+        source_attributes: [debris_0725]
+        qgis_reference:
+          # The historical filename contains a literal newline.
+          path: "data/reference/qgis/rubble_loop.gpkg\n.gpkg"
+          layer: unep_debris_gaza
+        output_layer: unep_debris_gaza
+  ocha:
+    raw_path: data/raw/hdx_boundaries/pse_admin_boundaries.geojson/pse_admin1.geojson
+    kind: vector
+    layers:
+      admin1:
+        source_layer: pse_admin1
+        source_crs: EPSG:4326
+        source_geometry: Polygon
+        source_attributes: [adm1_name, adm1_pcode, version, valid_on, valid_to, area_sqkm]
+        # QGIS used a filter on this raw layer.
+        output_layer: gaza_boundary
+  worldpop:
+    raw_path: data/raw/worldpop/pse_pop_2025_CN_100m_R2025A_v1.tif
+    kind: raster
+    layers:
+      population:
+        band: 1
+        source_crs: EPSG:4326
+        source_nodata: -99999
+        qgis_reference:
+          path: data/reference/qgis/worldpop_gaza_2025.tif
+
+# Planned destinations for Python-generated outputs.
+python_outputs:
+  vector_path: data/processed/rubble_loop.gpkg
+  raster_path: data/processed/worldpop_gaza_2025.tif

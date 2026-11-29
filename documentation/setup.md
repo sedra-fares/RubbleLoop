@@ -48,9 +48,9 @@ python -m pip check
 python -m pytest -v
 ```
 
-`requirements.txt` pins the 12 direct dependencies to versions verified in two macOS arm64 environments with CPython 3.12.13. Pip resolves transitive dependencies during installation, so their versions can vary.
+`requirements.txt` pins 13 direct dependencies. DE-005 verified its original 12 pins in two macOS arm64 environments with CPython 3.12.13. DE-006 added and locally verified PyYAML 6.0.4 for [data configuration](project_structure.md#data-configuration). Pip resolves transitive dependencies during installation, so their versions can vary.
 
-The editable installation makes changes under `src/rubbleloop/` available to the installed package. The smoke tests use temporary synthetic vector and raster files. The tested environment uses pip wheels and the spatial libraries they supply. QGIS and PostGIS are unnecessary for these checks.
+The editable installation makes changes under `src/rubbleloop/` available to the installed package. The tests use temporary synthetic vector and raster files and temporary copies of the configuration YAML. The tested environment uses pip wheels and the spatial libraries they supply. QGIS and PostGIS are unnecessary for these checks.
 
 The VS Code workspace defaults to the repository-relative `.venv` directory. If the workspace already has a different interpreter selected, open **Python: Select Interpreter** from the Command Palette in VS Code with the Python extension enabled. Select the repository's `.venv` interpreter, at `.venv/bin/python` on macOS or Linux or `.venv\Scripts\python.exe` on Windows. Open a new terminal if the previous one was using another interpreter. Keep absolute interpreter paths local.
 

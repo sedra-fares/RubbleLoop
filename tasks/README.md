@@ -19,3 +19,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-003 — QGIS Reference Preprocessing](phase_01_data_engineering/DE-003-qgis-reference-preprocessing.md) (historical)
 - [DE-004 — Project Foundation](phase_01_data_engineering/DE-004-project-foundation.md)
 - [DE-005 — Python Environment Setup](phase_01_data_engineering/DE-005-python-environment.md)
+- [DE-006 — Data Configuration](phase_01_data_engineering/DE-006-data-configuration.md)
