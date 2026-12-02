@@ -10,10 +10,14 @@
 - Start every new implementation task from current `main` on a separate task branch and open a dedicated pull request for review before merging.
 - Let component owners organize their implementations. Track decisions and tasks in Markdown.
 
+## Completed verification
+
+- DE-005 verified the Python environment on macOS arm64. DE-019 added successful Ubuntu CI for Python 3.12 and verified isolated reproduction on macOS.
+- DE-007 recorded SHA-256 checksums for the approved data copies. DE-018 checked the manifest and validated the completed snapshot. [Quality assurance](quality_assurance.md)
+
 ## Open
 
-- Verify team Python installations and compatible dependency versions in DE-005.
-- Obtain approval for a separate data copy and record SHA-256 checksums for its sources and copies.
-- Verify dataset schemas and preprocessing methods in subsequent data engineering tasks.
+- DE-016 comprehensive building classification remains deferred because OSM building tags are insufficient. [Follow-up decision](../tasks/phase_01_data_engineering/DE-014-residential-areas.md#follow-up-decision)
+- Verify redistribution conditions for the retained UNEP and UNOSAT assets before external distribution. [Source and licence evidence](data_sources.md#source-links-and-reuse)
 
 See the [task workflow](../tasks/README.md) and [architecture](architecture.md).

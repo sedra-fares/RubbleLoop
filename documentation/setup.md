@@ -1,6 +1,6 @@
 # Setup
 
-Use Python 3.12 for the team setup. DE-005 tested CPython 3.12.13 on macOS arm64. The package metadata permits Python 3.12 and newer. Windows, Linux, and other Python versions remain unverified.
+Use Python 3.12 for the team setup. DE-005 tested CPython 3.12.13 on macOS arm64. The package metadata permits Python 3.12 and newer. The synthetic suite also passed on Ubuntu with Python 3.12 in GitHub Actions. The full spatial reproduction was verified on macOS arm64. Windows and other Python versions remain unverified.
 
 Clone the shared repository and follow the [task workflow](../tasks/README.md) before editing.
 
@@ -50,7 +50,7 @@ python -m pytest -v
 
 `requirements.txt` pins the direct dependencies. DE-005 verified its original 12 pins in two macOS arm64 environments with CPython 3.12.13. DE-006 added and locally verified PyYAML 6.0.4 for [data configuration](project_structure.md#data-configuration). DE-008 added Matplotlib 3.11.2 for local spatial validation PNGs. Pip resolves transitive dependencies during installation, so their versions can vary.
 
-The editable installation makes changes under `src/rubbleloop/` available to the installed package. The tests use temporary synthetic vector and raster files and temporary copies of the configuration YAML. The tested environment uses pip wheels and the spatial libraries they supply. QGIS and PostGIS are unnecessary for these checks.
+The editable installation makes changes under `src/rubbleloop/` available to the installed package. The tests use temporary synthetic vector and raster files and temporary copies of the configuration YAML. The tested environment uses pip wheels and the spatial libraries they supply. The test suite runs without a QGIS installation.
 
 The VS Code workspace defaults to the repository-relative `.venv` directory. If the workspace already has a different interpreter selected, open **Python: Select Interpreter** from the Command Palette in VS Code with the Python extension enabled. Select the repository's `.venv` interpreter, at `.venv/bin/python` on macOS or Linux or `.venv\Scripts\python.exe` on Windows. Open a new terminal if the previous one was using another interpreter. Keep absolute interpreter paths local.
 
@@ -78,7 +78,7 @@ python -m rubbleloop.preprocessing.pipeline .
 
 The pipeline needs the six configured raw datasets, the QGIS comparison files, and `data/metadata/de007-copy-sha256.json`. QGIS software is unnecessary. The pipeline checks the configuration, configured source layers and raster, reference availability, manifest and safe output paths before writing any spatial outputs.
 
-Each run creates an isolated workspace under `data/outputs/pipeline/run-*/`. Its `data/processed/` contains the rebuilt files and its `data/metadata/` contains the diagnostic and integrated QA reports. The run root holds `pipeline.log` and `pipeline-summary.json`. The command keeps the originals and approved package in place. It stops on a stage failure or any integrated FAIL, exits nonzero, and retains the workspace for diagnosis. Warnings alone allow completion. After checking the failing stage in the log, correct the input or configuration and run again. Old run directories can be removed individually once their outputs are no longer needed.
+Each run creates an isolated workspace under `data/outputs/pipeline/run-*/`. Its `data/processed/` contains the rebuilt files and its `data/metadata/` contains the diagnostic and integrated QA reports. The run root holds `pipeline.log` and `pipeline-summary.json`. The command keeps the originals and approved package in place. It stops on a stage failure or any integrated FAIL, exits nonzero, and retains the workspace for diagnosis. Warnings alone allow completion. After checking the failing stage in the log, correct the input or configuration and run again. Follow the [workspace cleanup instructions](data_pipeline.md#clean-up-old-workspaces) when a run is no longer needed.
 
 For a reproduction review, add `--compare-approved` to check the rebuilt files against the existing processed outputs. To render the optional QA figures, use the exact path printed by the command:
 
@@ -98,4 +98,4 @@ python -m pip check
 python -m pytest -q
 ```
 
-Run the same commands locally after installing the environment. CI uses synthetic fixtures and works without the project datasets, the DE-007 manifest, QGIS, or project credentials. The full Gaza reproduction is a separate local check.
+Run the same commands locally after installing the environment. CI uses synthetic fixtures and works without the project datasets, the DE-007 manifest, QGIS, or project credentials. The full Gaza reproduction is a separate local check. See the [recorded CI results](quality_assurance.md#what-was-checked).
