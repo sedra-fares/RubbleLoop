@@ -3,6 +3,7 @@
 - Branch: `task/DE-021-data-access`
 - Date: 2026-12-03
 - Status: Implementation and validation complete. Approved locally. Pull request review pending.
+- Pull request: [DE-021 — Shared Spatial Data Access Layer (#17)](https://github.com/sedra-fares/RubbleLoop/pull/17)
 
 Verified the [DE-020 merge](https://github.com/sedra-fares/RubbleLoop/pull/16) and created the branch from updated `main` at `e1f2a11`.
 
