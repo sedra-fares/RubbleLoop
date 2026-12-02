@@ -3,6 +3,7 @@
 - Branch: `task/DE-022-data-engineering-handover`
 - Date: 2026-12-03
 - Status: Handover documentation and verification complete. Approved locally. Pull request review pending.
+- Pull request: [DE-022 — Final Data Engineering Handover (#18)](https://github.com/sedra-fares/RubbleLoop/pull/18)
 
 Verified that [DE-021 PR #17](https://github.com/sedra-fares/RubbleLoop/pull/17) was merged. The task branch starts at `d84f963`, matching the fast-forwarded local `main` and `origin/main`. DE-016 comprehensive building classification remains deferred.
 
