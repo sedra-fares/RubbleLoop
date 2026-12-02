@@ -3,6 +3,7 @@
 - Branch: `task/DE-019-automated-pipeline-ci`
 - Date: 2026-12-02
 - Status: Implementation and local validation complete. Approved locally. Pull request review pending.
+- Pull request: [DE-019 — Automated Preprocessing Pipeline and GitHub Actions CI (#15)](https://github.com/sedra-fares/RubbleLoop/pull/15)
 
 Verified that [DE-018 PR #14](https://github.com/sedra-fares/RubbleLoop/pull/14) was merged and branched from updated `main` at `6b5abc0`. DE-016 remains deferred.
 
