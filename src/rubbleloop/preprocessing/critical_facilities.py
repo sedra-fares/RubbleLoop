@@ -60,6 +60,18 @@ def _identifier(row):
     }
 
 
+def _spatial_relationship(left, right):
+    types = {left.geom_type, right.geom_type}
+    polygon_types = {"Polygon", "MultiPolygon"}
+    if types == {"Point"} and left.equals(right):
+        return "coincident points"
+    if "Point" in types and types & polygon_types and left.intersects(right):
+        return "point intersects polygon"
+    if types <= polygon_types and left.intersection(right).area > 0:
+        return "positive area overlap"
+    return None
+
+
 def investigate_representations(frames):
     """Report spatial candidates and repeated IDs without consolidating records."""
     repeated = {}
@@ -80,9 +92,8 @@ def investigate_representations(frames):
             if same_layer and i >= j:
                 continue
             a, b = left.iloc[i], right.iloc[j]
-            if left_name != "poi_point" and (
-                left.geometry.iloc[i].intersection(right.geometry.iloc[j]).area <= 0
-            ):
+            relationship = _spatial_relationship(a.geometry, b.geometry)
+            if relationship is None:
                 continue
             name_match = bool(_name(a["name"])) and _name(a["name"]) == _name(b["name"])
             type_match = a.facility_type == b.facility_type
@@ -91,8 +102,7 @@ def investigate_representations(frames):
             count += 1
             overlaps.append({
                 "left": _identifier(a), "right": _identifier(b),
-                "relationship": ("coincident points" if same_layer else "point intersects polygon")
-                if left_name == "poi_point" else "positive area overlap",
+                "relationship": relationship,
                 "same_type": bool(type_match), "same_normalized_name": name_match,
                 "status": "unresolved",
             })

@@ -3,7 +3,8 @@
 from pathlib import Path
 
 import geopandas as gpd
-from shapely.geometry import Point, box
+import pytest
+from shapely.geometry import MultiPolygon, Point, box
 
 from rubbleloop.core.config import load_configuration
 from rubbleloop.preprocessing.critical_facilities import (
@@ -59,6 +60,36 @@ def test_candidates_keep_repeated_ids_and_nearby_features_unmerged():
     assert report["spatial_candidates"][0]["status"] == "unresolved"
     assert len(report["shared_numeric_id_candidates"]) == 2
     assert sum(pair["spatial_intersection"] for pair in report["shared_numeric_id_candidates"]) == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("left_geometry", "matches", "nonmatch", "relationship"),
+    [
+        (Point(0, 0), Point(0, 0), Point(0, 0.01), "coincident points"),
+        (Point(0, 0), box(0, 0, 1, 1), box(0.01, 0, 1, 1), "point intersects polygon"),
+        (box(0, 0, 1, 1), MultiPolygon([box(0.5, 0, 1.5, 1)]),
+         box(1, 0, 2, 1), "positive area overlap"),
+    ],
+)
+def test_spatial_matching_uses_both_geometry_types(
+    reverse, left_geometry, matches, nonmatch, relationship
+):
+    left = select_facilities(frame(["school"], [left_geometry]), "fclass", CATEGORIES, "a", "a")
+    right = select_facilities(
+        frame(["school", "school"], [matches, nonmatch]), "fclass", CATEGORIES, "b", "b"
+    )
+    sources = {"b": right, "a": left} if reverse else {"a": left, "b": right}
+    report = investigate_representations(sources)
+    cross_source = [
+        candidate for candidate in report["spatial_candidates"]
+        if candidate["left"]["source_layer"] != candidate["right"]["source_layer"]
+    ]
+    assert len(cross_source) == 1
+    assert cross_source[0]["relationship"] == relationship
+    right_record = cross_source[0]["left" if reverse else "right"]
+    assert right_record["source_fid"] == 0
+    assert cross_source[0]["status"] == "unresolved"
 
 
 def test_geopackage_round_trip_keeps_all_representations_and_sibling(tmp_path):

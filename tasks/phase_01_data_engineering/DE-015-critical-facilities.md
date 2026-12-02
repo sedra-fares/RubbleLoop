@@ -44,6 +44,12 @@ The ten cross-layer shared-ID pairs also match in geometry and facility type. Ni
 
 If later review supports consolidation, use a facility table with a stable `facility_id`, reviewed type and name, plus a link table carrying snapshot, source layer, FID, original OSM ID, evidence and review status. Confirm identity with agreement across independent clues such as the source object, type, nonblank name, and matching geometry. Treat campus sub-buildings and unresolved links separately.
 
+## PR #12 review follow-up
+
+Spatial candidate matching now uses both geometry types and works in either source order. Point pairs must be coincident. Point–polygon pairs may intersect the interior or boundary. Polygon pairs must overlap with positive area, so edge-only and corner-only contacts are excluded.
+
+Rechecking the saved Gaza layers reproduced the same 1,640 source representations, 661 spatial candidate records and 10 shared numeric-ID candidate records. Reversing the source order produced the same candidate pairs. No source rows were dropped or consolidated. Six new cases cover the three geometry rules in both source orders. All 86 tests passed, and pip check found no broken requirements.
+
 ## Limitations
 
 These are mapped OSM features, and the inventory may be incomplete. Multiple representations can describe the same facility. The November 2026 snapshot and July 2025 damage datasets describe different dates. Facility proximity cannot establish physical accessibility or operational status. See [project limitations](../../documentation/limitations.md). No additional data, operational inference, or scoring was introduced.
