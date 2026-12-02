@@ -34,3 +34,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-018 — Integrated Spatial Validation](phase_01_data_engineering/DE-018-integrated-spatial-validation.md)
 - [DE-019 — Automated Preprocessing Pipeline and GitHub Actions CI](phase_01_data_engineering/DE-019-automated-pipeline-ci.md)
 - [DE-020 — Data Dictionary and Final Documentation](phase_01_data_engineering/DE-020-data-documentation.md)
+- [DE-021 — Shared Spatial Data Access Layer](phase_01_data_engineering/DE-021-data-access.md)
