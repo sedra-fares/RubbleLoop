@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-014-residential-areas`
 - Date: 2026-12-02
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-014 — OSM Exploration and Residential Areas Extraction (#11)](https://github.com/sedra-fares/RubbleLoop/pull/11)
 
 Verified the [DE-013 merge](https://github.com/sedra-fares/RubbleLoop/pull/10) and branched from updated `main` at `924621a`.
 
