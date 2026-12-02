@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-017-road-length-debris-sensitivity`
 - Date: 2026-12-02
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-017 — Road Length Statistics and UNEP Debris Boundary Sensitivity (#13)](https://github.com/sedra-fares/RubbleLoop/pull/13)
 
 Verified the [DE-015 merge](https://github.com/sedra-fares/RubbleLoop/pull/12) and branched from updated `main` at `eaf6b81`. DE-016 comprehensive building classification remains [deferred](DE-014-residential-areas.md#follow-up-decision) because of insufficient building-type information. This task reads existing data for diagnostics.
 
