@@ -7,7 +7,9 @@ from shapely import equals
 COVERAGE_TOLERANCE_DEGREES = 1e-9
 
 
-def compare_reference(roads: gpd.GeoDataFrame, reference: gpd.GeoDataFrame) -> dict[str, int]:
+def compare_reference(
+    roads: gpd.GeoDataFrame, reference: gpd.GeoDataFrame, *, reference_name: str = "QGIS"
+) -> dict[str, int]:
     """Compare matching OSM IDs without requiring the historical count."""
     for frame in (roads, reference):
         if frame["osm_id"].isna().any() or not frame["osm_id"].is_unique:
@@ -19,7 +21,7 @@ def compare_reference(roads: gpd.GeoDataFrame, reference: gpd.GeoDataFrame) -> d
     attributes = reference_rows.drop(columns=reference_rows.geometry.name)
     return {
         "Python-only IDs": len(roads) - len(shared),
-        "QGIS-only IDs": len(reference) - len(shared),
+        f"{reference_name}-only IDs": len(reference) - len(shared),
         "Matching geometries": int(equals(road_rows.geometry.array, reference_rows.geometry.array).sum()),
         "Matching reference attributes": int(
             (

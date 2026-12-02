@@ -17,6 +17,7 @@ from matplotlib.patches import Patch
 from shapely.geometry import box
 
 from rubbleloop.core.config import load_configuration
+from rubbleloop.preprocessing.residential_areas import select_residential
 from rubbleloop.preprocessing.unep_debris import DEBRIS_FIELD, read_debris_reference
 from rubbleloop.preprocessing.unosat_buildings import DAMAGE_CLASS_FIELD, DAMAGE_CRS
 from rubbleloop.preprocessing.unosat_roads import DAMAGE_CLASS_FIELD as ROAD_DAMAGE_FIELD
@@ -92,6 +93,7 @@ def horizontal_display(points):
 def plot_comparison(
     reference, processed, boundary, title, reference_label, path, *,
     show_boundary=True, zoom=None, damage_styles=None, damage_field=DAMAGE_CLASS_FIELD, debris=False,
+    building_context=None,
 ):
     reference, processed, boundary = [
         frame.to_crs(DISPLAY_CRS) for frame in (reference, processed, boundary)
@@ -115,7 +117,11 @@ def plot_comparison(
             (frame[damage_field].notna() & ~frame[damage_field].isin(damage_styles)).any()
             for frame in (reference, processed)
         )
-    if not debris and reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
+    if building_context is not None:
+        building_context = building_context.to_crs(DISPLAY_CRS)
+        if zoom is not None:
+            building_context = building_context.cx[min_x:max_x, min_y:max_y]
+    if building_context is None and not debris and reference.geom_type.isin(["Polygon", "MultiPolygon"]).all():
         reference, processed = reference.boundary, processed.boundary
     if debris and zoom is not None:
         line_width, bar_length, bar_label = 0.35, 500, "500 m"
@@ -141,6 +147,17 @@ def plot_comparison(
                     ax=ax, color=DEBRIS_REFERENCE_EDGE, linewidth=0.45 if zoom else 0.2,
                     linestyle="--", alpha=0.75,
                 )
+        elif building_context is not None:
+            if index == 0 and not reference.empty:
+                reference.plot(ax=ax, color=REFERENCE_COLOR, alpha=0.58)
+            elif index != 0 and not processed.empty:
+                processed.plot(ax=ax, color=PYTHON_COLOR, alpha=0.58)
+            if index == 2 and not building_context.empty:
+                building_context.plot(ax=ax, color="#222E40", linewidth=0, alpha=0.53)
+                if not reference.empty:
+                    reference.boundary.plot(
+                        ax=ax, color=REFERENCE_COLOR, linestyle="--", linewidth=0.8,
+                    )
         elif damage_styles:
             size = line_width if damage_field == ROAD_DAMAGE_FIELD else (16 if zoom is not None else 1.8)
             if index in (0, 2):
@@ -167,7 +184,14 @@ def plot_comparison(
     axes[0].set_title(f"{reference_label}\n{reference_count}")
     axes[1].set_title(f"Python output\n{processed_count}")
     axes[2].set_title(f"Overlay\n{len(reference):,} reference · {len(processed):,} Python")
-    if debris:
+    if building_context is not None:
+        axes[2].set_title(f"Overlay\n{len(building_context):,} OSM footprints")
+        entries = [
+            Patch(facecolor=REFERENCE_COLOR, alpha=0.58, label="Raw residential land use"),
+            Patch(facecolor=PYTHON_COLOR, alpha=0.58, label="Clipped residential land use"),
+            Patch(facecolor="#222E40", alpha=0.53, label="Building footprints (context)"),
+        ]
+    elif debris:
         axes[2].set_title(axes[2].get_title() + "\nPython fill · QGIS outlines")
         fig.colorbar(
             plt.cm.ScalarMappable(norm=norm, cmap=DEBRIS_CMAP), ax=axes,
@@ -201,8 +225,8 @@ def plot_comparison(
         ]
     if show_boundary:
         entries.append(Line2D([], [], color=BOUNDARY_COLOR, lw=2, label="Gaza boundary"))
-    if debris:
-        fig.legend(handles=entries, loc="outside lower center", ncol=5, frameon=False)
+    if debris or building_context is not None:
+        fig.legend(handles=entries, loc="outside lower center", ncol=len(entries), frameon=False)
     elif damage_styles:
         fig.legend(handles=entries, loc="outside lower center", ncol=3, frameon=False)
     else:
@@ -282,6 +306,7 @@ def main():
     mode.add_argument("--unosat-roads", action="store_true", help="Render only the DE-011 comparisons")
     mode.add_argument("--unep-debris", action="store_true", help="Render only the DE-012 comparisons")
     mode.add_argument("--worldpop", action="store_true", help="Render only the DE-013 comparisons")
+    mode.add_argument("--residential", action="store_true", help="Render only the DE-014 comparisons")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -293,6 +318,28 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.residential:
+        osm = config.datasets["osm"]
+        landuse = osm["layers"]["residential_landuse"]
+        mask = boundary.to_crs(landuse["source_crs"]).geometry.iloc[0]
+        raw = select_residential(gpd.read_file(
+            osm["raw_path"], layer=landuse["source_layer"], bbox=tuple(mask.bounds)
+        ))
+        raw = raw.loc[raw.geometry.intersects(mask)]
+        processed = gpd.read_file(output, layer=landuse["output_layer"])
+        footprints = gpd.read_file(output, layer=osm["layers"]["buildings"]["output_layer"])
+        for suffix, title, extent in (
+            ("", "DE-014 | Mapped residential land use in Gaza", None),
+            ("-zoom", "DE-014 | Residential land use and footprints in central Gaza",
+             (627800, 3475700, 629250, 3477250)),
+        ):
+            plot_comparison(
+                raw, processed, boundary, title, "Filtered raw land use",
+                destination / f"de014-residential-areas{suffix}.png",
+                zoom=extent, building_context=footprints,
+            )
+        return
+
     if args.worldpop:
         dataset = config.datasets["worldpop"]
         ref = dataset["layers"]["population"]["qgis_reference"]

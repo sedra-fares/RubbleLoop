@@ -22,6 +22,12 @@ datasets:
           path: data/reference/qgis/rubble_loop.gpkg
           layer: osm_buildings_gaza
         output_layer: osm_buildings_gaza
+      residential_landuse:
+        source_layer: gis_osm_landuse_a_free
+        source_crs: OGC:CRS84
+        source_geometry: MultiPolygon
+        source_attributes: [osm_id, code, fclass, name]
+        output_layer: residential_areas_gaza
   unosat_buildings:
     raw_path: data/raw/unosat_buildings/UNOSAT_GazaStrip_CDA_08July2025.gdb
     kind: vector

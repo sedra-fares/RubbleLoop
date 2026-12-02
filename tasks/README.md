@@ -27,3 +27,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-011 — UNOSAT Roads Damage Preprocessing](phase_01_data_engineering/DE-011-unosat-roads-preprocessing.md)
 - [DE-012 — UNEP Debris Preprocessing](phase_01_data_engineering/DE-012-unep-debris-preprocessing.md)
 - [DE-013 — WorldPop Population Preprocessing](phase_01_data_engineering/DE-013-worldpop-preprocessing.md)
+- [DE-014 — OSM Exploration and Residential Areas Extraction](phase_01_data_engineering/DE-014-residential-areas.md)
