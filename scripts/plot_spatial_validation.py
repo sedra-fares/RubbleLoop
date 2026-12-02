@@ -297,6 +297,66 @@ def plot_population(reference, processed, boundary, path, *, zoom=None):
     plt.close(fig)
 
 
+FACILITY_COLORS = {
+    "hospital": "#A13445", "clinic": "#D47735", "doctors": "#7353A5", "pharmacy": "#057D83",
+    "school": "#245A91", "kindergarten": "#BD6B22", "college": "#725AA5", "university": "#348259",
+}
+
+
+def plot_facilities(points, polygons, boundary, title, path, *, zoom=None):
+    points, polygons, boundary = [frame.to_crs(DISPLAY_CRS) for frame in (points, polygons, boundary)]
+    if zoom:
+        west, south, east, north = zoom
+        points = points.cx[west:east, south:north]
+        polygons = polygons.cx[west:east, south:north]
+        margin = 0
+    else:
+        west, south, east, north = boundary.total_bounds
+        margin = (north - south) * 0.045
+
+    fig, ax = plt.subplots(figsize=(8, 8), layout="constrained")
+    fig.patch.set_facecolor("#F4F7FA")
+    fig.suptitle(title, fontsize=17, fontweight="bold")
+    boundary.plot(ax=ax, color="#E7EDF4", edgecolor=BOUNDARY_COLOR, linewidth=0.9)
+    styles = []
+    for facility_type, color in FACILITY_COLORS.items():
+        point_type = points.loc[points.facility_type.eq(facility_type)]
+        polygon_type = polygons.loc[polygons.facility_type.eq(facility_type)]
+        if point_type.empty and polygon_type.empty:
+            continue
+        styles.append(Patch(facecolor=color, label=facility_type.capitalize()))
+        buildings = polygon_type.loc[polygon_type.representation.eq("building_polygon")]
+        areas = polygon_type.loc[polygon_type.representation.eq("poi_polygon")]
+        if not areas.empty:
+            areas.boundary.plot(ax=ax, color=color, linewidth=1.45 if zoom else 1.25,
+                                linestyle="--", zorder=4)
+        if not buildings.empty:
+            buildings.plot(ax=ax, color=color, edgecolor=color, linewidth=0.35,
+                           alpha=0.52 if zoom else 0.86, zorder=2)
+        if not point_type.empty:
+            point_type.plot(ax=ax, color=color, edgecolor="white", linewidth=0.5,
+                            markersize=43 if zoom else 18, zorder=5)
+
+    for marker in (
+        Line2D([], [], marker="o", linestyle="none", color=BOUNDARY_COLOR, label="POI point"),
+        Line2D([], [], linestyle="--", color=BOUNDARY_COLOR, label="POI polygon"),
+        Patch(facecolor=BOUNDARY_COLOR, alpha=0.6, label="Typed building footprint"),
+    ):
+        styles.append(marker)
+
+    ax.set(xlim=(west - margin, east + margin), ylim=(south - margin, north + margin))
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+    ax.set_title(f"{len(points):,} POI points · {len(polygons):,} polygon representations", fontsize=11)
+    bar_x, bar_y = west + (east - west) * 0.04, south + (north - south) * 0.045
+    length, label = (100, "100 m") if zoom else (5000, "5 km")
+    ax.plot([bar_x, bar_x + length], [bar_y, bar_y], color=BOUNDARY_COLOR, linewidth=2)
+    ax.annotate(label, (bar_x, bar_y), xytext=(0, 4), textcoords="offset points", color=BOUNDARY_COLOR)
+    fig.legend(handles=styles, loc="outside lower center", ncol=3, frameon=False)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository_root", type=Path)
@@ -307,6 +367,7 @@ def main():
     mode.add_argument("--unep-debris", action="store_true", help="Render only the DE-012 comparisons")
     mode.add_argument("--worldpop", action="store_true", help="Render only the DE-013 comparisons")
     mode.add_argument("--residential", action="store_true", help="Render only the DE-014 comparisons")
+    mode.add_argument("--critical-facilities", action="store_true", help="Render the DE-015 representation maps")
     args = parser.parse_args()
     root = args.repository_root.resolve()
     config = load_configuration(root)
@@ -318,6 +379,24 @@ def main():
     dataset = config.datasets[selection["dataset"]]
     layer = dataset["layers"][selection["layer"]]
     boundary = gpd.read_file(output, layer=layer["output_layer"])
+    if args.critical_facilities:
+        layers = config.datasets["osm"]["layers"]
+        points = gpd.read_file(output, layer=layers["facility_poi_points"]["output_layer"])
+        polygons = gpd.read_file(output, layer=layers["facility_poi_polygons"]["output_layer"])
+        for category in ("healthcare", "education"):
+            plot_facilities(
+                points.loc[points.facility_category.eq(category)],
+                polygons.loc[polygons.facility_category.eq(category)], boundary,
+                f"DE-015 | Mapped {category} in Gaza",
+                destination / f"de015-{category}.png",
+            )
+        plot_facilities(
+            points, polygons, boundary, "DE-015 | Overlapping facility representations",
+            destination / "de015-facilities-zoom.png",
+            zoom=(635650, 3486230, 635980, 3486570),
+        )
+        return
+
     if args.residential:
         osm = config.datasets["osm"]
         landuse = osm["layers"]["residential_landuse"]

@@ -42,7 +42,7 @@ def test_loads_configuration_from_explicit_root(repository, monkeypatch):
     monkeypatch.chdir(repository.parent)
     config = load_configuration(repository)
     assert len(config.datasets) == 6
-    assert sum(len(dataset["layers"]) for dataset in config.datasets.values()) == 8
+    assert sum(len(dataset["layers"]) for dataset in config.datasets.values()) == 10
     roads = config.datasets["osm"]["layers"]["roads"]
     assert roads["source_layer"] == "gis_osm_roads_free"
     assert roads["qgis_reference"]["path"] == repository / "data/reference/qgis/rubble_loop.gpkg"
