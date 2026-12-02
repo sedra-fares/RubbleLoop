@@ -3,6 +3,7 @@
 - Branch: `task/DE-020-data-documentation`
 - Date: 2026-12-02
 - Status: Documentation and local checks complete. Approved locally. Pull request review pending.
+- Pull request: [DE-020 — Data Dictionary and Final Documentation (#16)](https://github.com/sedra-fares/RubbleLoop/pull/16)
 
 Verified that [DE-019 PR #15](https://github.com/sedra-fares/RubbleLoop/pull/15) was merged and branched from updated `main` at `6ed7d95`. The task documents the completed data engineering handoff. DE-016 remains deferred.
 
