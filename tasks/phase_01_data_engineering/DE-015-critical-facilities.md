@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-015-critical-facilities`
 - Date: 2026-12-02
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-015 — Critical Facilities Extraction (#12)](https://github.com/sedra-fares/RubbleLoop/pull/12)
 
 Verified the [DE-014 merge](https://github.com/sedra-fares/RubbleLoop/pull/11) and branched from updated `main` at `06d50ec`. Used the [DE-014 exploration](DE-014-residential-areas.md) and the configured Geofabrik OSM snapshot of 26 November 2026.
 
