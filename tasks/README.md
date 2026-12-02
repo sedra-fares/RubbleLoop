@@ -29,3 +29,5 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-013 — WorldPop Population Preprocessing](phase_01_data_engineering/DE-013-worldpop-preprocessing.md)
 - [DE-014 — OSM Exploration and Residential Areas Extraction](phase_01_data_engineering/DE-014-residential-areas.md)
 - [DE-015 — Critical Facilities Extraction](phase_01_data_engineering/DE-015-critical-facilities.md)
+- DE-016 — Comprehensive Building Classification (deferred, [insufficient building-type information](phase_01_data_engineering/DE-014-residential-areas.md#follow-up-decision))
+- [DE-017 — Road Length Statistics and UNEP Debris Boundary Sensitivity](phase_01_data_engineering/DE-017-road-length-debris-sensitivity.md)
