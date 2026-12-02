@@ -197,19 +197,27 @@ def load_diagnostics(repository_root):
     return road_diagnostics(roads, processed, boundary), debris_intersections(cells, mask), metric_boundary
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("repository_root", type=Path)
-    root = parser.parse_args().repository_root.resolve()
+def write_diagnostics(repository_root):
+    """Run both diagnostics and write their JSON reports."""
+    root = Path(repository_root).resolve()
     roads, analyzed, boundary = load_diagnostics(root)
     directory = root / "data/metadata"
     directory.mkdir(parents=True, exist_ok=True)
+    paths = []
     for name, report in (
         ("de017-road-lengths", roads),
         ("de017-debris-sensitivity", debris_diagnostics(analyzed, boundary.geometry.iloc[0])),
     ):
         path = directory / f"{name}.json"
         path.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repository_root", type=Path)
+    for path in write_diagnostics(parser.parse_args().repository_root):
         print(path)
 
 

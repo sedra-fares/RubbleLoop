@@ -67,3 +67,35 @@ Run `deactivate` when finished.
 See the [DE-005 version record](../tasks/phase_01_data_engineering/DE-005-python-environment.md) for the tested dependency set and reproducibility approach.
 
 Keep local environment values in `.env`. The `.env.example` template contains comments until component tasks define configuration keys. Place datasets in the [local data directories](project_structure.md) after the separate data-copy review.
+
+## Rebuild the spatial package locally
+
+From the repository root with the virtual environment active, run:
+
+```sh
+python -m rubbleloop.preprocessing.pipeline .
+```
+
+The pipeline needs the six configured raw datasets, the QGIS comparison files, and `data/metadata/de007-copy-sha256.json`. QGIS software is unnecessary. The pipeline checks the configuration, configured source layers and raster, reference availability, manifest and safe output paths before writing any spatial outputs.
+
+Each run creates an isolated workspace under `data/outputs/pipeline/run-*/`. Its `data/processed/` contains the rebuilt files and its `data/metadata/` contains the diagnostic and integrated QA reports. The run root holds `pipeline.log` and `pipeline-summary.json`. The command keeps the originals and approved package in place. It stops on a stage failure or any integrated FAIL, exits nonzero, and retains the workspace for diagnosis. Warnings alone allow completion. After checking the failing stage in the log, correct the input or configuration and run again. Old run directories can be removed individually once their outputs are no longer needed.
+
+For a reproduction review, add `--compare-approved` to check the rebuilt files against the existing processed outputs. To render the optional QA figures, use the exact path printed by the command:
+
+```sh
+python -m rubbleloop.preprocessing.pipeline . --compare-approved
+python scripts/plot_de018.py data/outputs/pipeline/run-REPLACE_WITH_ID
+```
+
+The plotting script writes to `data/outputs/validation/` inside that run. The workspace holds full local copies of the inputs and references, so allow disk space for those copies and the rebuilt outputs.
+
+## GitHub Actions tests
+
+The Python tests workflow runs on pull requests targeting `main`, pushes to `main`, and manual dispatch. It installs the pinned direct dependencies and the editable package on Ubuntu with Python 3.12, then runs:
+
+```sh
+python -m pip check
+python -m pytest -q
+```
+
+Run the same commands locally after installing the environment. CI uses synthetic fixtures and works without the project datasets, the DE-007 manifest, QGIS, or project credentials. The full Gaza reproduction is a separate local check.
