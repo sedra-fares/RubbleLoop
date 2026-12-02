@@ -3,6 +3,9 @@ datasets:
   osm:
     raw_path: data/raw/osm/israel-and-palestine-261126-free/israel-and-palestine.gpkg
     kind: vector
+    facility_categories:
+      healthcare: [hospital, clinic, doctors, pharmacy]
+      education: [school, kindergarten, college, university]
     layers:
       roads:
         source_layer: gis_osm_roads_free
@@ -28,6 +31,18 @@ datasets:
         source_geometry: MultiPolygon
         source_attributes: [osm_id, code, fclass, name]
         output_layer: residential_areas_gaza
+      facility_poi_points:
+        source_layer: gis_osm_pois_free
+        source_crs: OGC:CRS84
+        source_geometry: Point
+        source_attributes: [osm_id, code, fclass, name]
+        output_layer: critical_facility_points_gaza
+      facility_poi_polygons:
+        source_layer: gis_osm_pois_a_free
+        source_crs: OGC:CRS84
+        source_geometry: MultiPolygon
+        source_attributes: [osm_id, code, fclass, name]
+        output_layer: critical_facility_polygons_gaza
   unosat_buildings:
     raw_path: data/raw/unosat_buildings/UNOSAT_GazaStrip_CDA_08July2025.gdb
     kind: vector
