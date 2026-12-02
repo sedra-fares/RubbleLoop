@@ -31,3 +31,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-015 — Critical Facilities Extraction](phase_01_data_engineering/DE-015-critical-facilities.md)
 - DE-016 — Comprehensive Building Classification (deferred, [insufficient building-type information](phase_01_data_engineering/DE-014-residential-areas.md#follow-up-decision))
 - [DE-017 — Road Length Statistics and UNEP Debris Boundary Sensitivity](phase_01_data_engineering/DE-017-road-length-debris-sensitivity.md)
+- [DE-018 — Integrated Spatial Validation](phase_01_data_engineering/DE-018-integrated-spatial-validation.md)
