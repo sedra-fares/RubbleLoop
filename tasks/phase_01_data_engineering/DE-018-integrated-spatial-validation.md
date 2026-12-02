@@ -2,7 +2,8 @@
 
 - Branch: `task/DE-018-integrated-spatial-validation`
 - Date: 2026-12-02
-- Status: Local implementation and validation complete. Review pending.
+- Status: Implementation and validation complete. Pull request review pending.
+- Pull request: [DE-018 — Integrated Spatial Validation (#14)](https://github.com/sedra-fares/RubbleLoop/pull/14)
 
 Verified the [DE-017 merge](https://github.com/sedra-fares/RubbleLoop/pull/13) and branched from updated `main` at `8211691`. DE-016 remains deferred. The integrated validator reads the configured originals, QGIS references, and prepared package. It writes only local reports. PASS records a satisfied check, WARNING records a known limitation or extra layer, and FAIL makes the command exit nonzero.
 
