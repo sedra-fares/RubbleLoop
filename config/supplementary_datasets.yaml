@@ -29,4 +29,4 @@ supplementary_datasets:
     neighborhood_name_field: Neighbourh
     municipality_code_field: PCOE_Munic
     output_layer: gaza_neighborhoods
-    approval_status: provisional
+    approval_status: approved
