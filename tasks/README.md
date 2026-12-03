@@ -36,3 +36,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [DE-020 — Data Dictionary and Final Documentation](phase_01_data_engineering/DE-020-data-documentation.md)
 - [DE-021 — Shared Spatial Data Access Layer](phase_01_data_engineering/DE-021-data-access.md)
 - [DE-022 — Final Data Engineering Handover](phase_01_data_engineering/DE-022-data-engineering-handover.md)
+- [DE-023 — Supplementary Gaza Data Engineering and Access](phase_01_data_engineering/DE-023-supplementary-data-integration.md)

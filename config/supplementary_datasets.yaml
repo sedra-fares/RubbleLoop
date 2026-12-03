@@ -1,0 +1,32 @@
+﻿# Supplementary datasets for locality-level analysis.
+# Paths are relative to the repository root.
+
+supplementary_datasets:
+  pcbs_localities:
+    raw_path: data/raw/pcbs_localities/localities_2017.geojson
+    kind: vector
+    source_crs: EPSG:4326
+    region_field: REGIONCODE
+    region_value: "2"
+    locality_code_field: LOCCODE
+    governorate_code_field: GOVCODE
+    output_layer: gaza_localities
+
+  pcbs_statistics:
+    raw_directory: data/raw/pcbs_statistics
+    file_pattern: "*.csv"
+    kind: table
+    year_start: 2017
+    year_end: 2026
+    code_rule: last_6_digits
+    output_table: pcbs_population_by_locality
+
+  neighborhoods:
+    raw_path: data/raw/neighborhoods/gaza_neighborhoods_202601.geojson
+    kind: vector
+    source_crs: EPSG:4326
+    neighborhood_code_field: PCODE_Neig
+    neighborhood_name_field: Neighbourh
+    municipality_code_field: PCOE_Munic
+    output_layer: gaza_neighborhoods
+    approval_status: approved
