@@ -55,6 +55,22 @@ Vector bounding boxes use the layer's native horizontal CRS and select whole fea
 
 **Limits to carry into analysis.** OSM building types are incomplete and DE-016 remains deferred. Mapped residential land use covers about 1.51% of Gaza and provides supplementary context. Facility points and polygons can describe the same site and cannot establish a unique facility count. Unclassified road damage and unknown UNEP estimates remain unknown. WorldPop contains modelled estimates, and source dates differ, including July 2025 damage assessments and the November 2026 OSM snapshot. Road passability, facility operation and accessibility require independent evidence. [Known warnings](quality_assurance.md#seven-known-warnings) · [Interpretation limits](limitations.md)
 
+## Download the team snapshot
+
+Open the [restricted RubbleLoop data folder](https://drive.google.com/drive/folders/1PMDuwg7aJ4etgiOJnfmUnGLoih6TJ-j4) with your authorized Google account. Keep the Drive folder and its contents restricted to the project team.
+
+1. For analysis and backend work, download both files from `processed/` and put them in your repository's `data/processed/` directory with their original filenames. The two files are sufficient for the data loader example above.
+2. Use `metadata/` for the DE-007 manifest, facility matching report, diagnostics and integrated QA reports. Copy these files into `data/metadata/` to follow the QA and pipeline commands.
+3. For a full reproduction, download `raw/raw.zip` and `reference/reference.zip`. Extract both archives into your repository's `data/` directory so that they restore `data/raw/` and `data/reference/qgis/`. The reference archive preserves the literal newline in the historical UNEP filename. Use macOS or Linux for that extraction and reproduction.
+4. Use `SHA256SUMS.txt` to verify the downloaded bytes. Keep the downloaded folder layout for the check. For just the two processed files, run the first command below from the download directory. For the complete download, run the second command. On Windows, compare `Get-FileHash -Algorithm SHA256` results with the corresponding entries in the file.
+
+```sh
+grep '  processed/' SHA256SUMS.txt | shasum -a 256 -c -
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+After placing the two processed files in the repository, run the [data loader example](#get-started) from the repository root. The supplied snapshot should report nine available vector layers, 55 roads for the example bounds and a 13 × 13 WorldPop window with 166 valid pixels.
+
 ## QA and reproduction
 
 Read the existing reports at `data/metadata/de018-integrated-validation.md` and `data/metadata/de018-integrated-validation.json` when available. Checks against the approved package require the configured raw inputs, QGIS reference files and the DE-007 manifest. Reproduce only when needed, with those inputs in place:
