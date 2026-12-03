@@ -2,7 +2,8 @@
 
 from pathlib import Path
 from shutil import copytree
-
+import re
+from sys import exc_info
 import geopandas as gpd
 import numpy as np
 import pandas as pd
@@ -94,19 +95,37 @@ def test_availability_and_unknown_layers(vectors):
 
 def test_missing_outputs_are_reported(repository):
     root, output = repository
-    # A dataset at the conventional path does not substitute for the configured file.
+
+    # A dataset at the conventional path does not substitute
+    # for the configured file.
     (root / "data/processed").mkdir(parents=True)
     (root / "data/processed/rubble_loop.gpkg").touch()
+
     available = list_available_layers(root)
     assert len(available) == 9 and not any(available.values())
-    for read in (load_vector_layer, get_vector_info):
-        with pytest.raises(FileNotFoundError, match="local/approved/rubble_loop.gpkg"):
-            read(root, ROADS)
-    with pytest.raises(FileNotFoundError, match="processed WorldPop GeoTIFF"):
-        get_population_info(root)
-    with pytest.raises(FileNotFoundError, match=output["raster_path"].name):
-        read_population_window(root, (0, 0, 1, 1))
 
+    # Check missing vector output.
+    for read in (load_vector_layer, get_vector_info):
+        with pytest.raises(FileNotFoundError) as exc_info:
+            read(root, ROADS)
+
+        expected_path = output["vector_path"]
+        actual_message = str(exc_info.value)
+
+        assert str(expected_path) in actual_message
+
+    # Check missing population raster.
+    with pytest.raises(
+        FileNotFoundError,
+        match="processed WorldPop GeoTIFF"
+    ):
+        get_population_info(root)
+
+    with pytest.raises(
+        FileNotFoundError,
+        match=output["raster_path"].name
+    ):
+        read_population_window(root, (0, 0, 1, 1))
 
 def test_vector_bbox_attribute_selection_preserves_ids_crs_and_z(vectors):
     result = load_vector_layer(vectors, ROADS, bbox=(499999, 3399999, 500011, 3400001),

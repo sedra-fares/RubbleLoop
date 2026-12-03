@@ -1,7 +1,7 @@
 """Check UNEP clipping, null and zero estimates, and reference handling."""
 
 from pathlib import Path
-
+import os
 import geopandas as gpd
 import pytest
 from pyproj import CRS
@@ -55,6 +55,10 @@ def test_validation_rejects_invalid_crs_or_outside_geometry():
         validate_cells(cells, box(0, 0, 2, 2), CRS32636)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Historical UNEP reference filename contains a newline unsupported on Windows",
+)
 def test_round_trip_keeps_ids_sibling_layer_and_newline_reference(tmp_path):
     config_dir = tmp_path / "config"
     config_dir.mkdir()
