@@ -6,7 +6,7 @@ The Python pipeline produces nine validated GeoPackage layers and a WorldPop Geo
 
 | Team member | Responsibility |
 | --- | --- |
-| Sidra | Data engineering and frontend |
+| Sidra | Data engineering |
 | Aya | Spatial analysis |
 | Lana | MCP, LLM |
 | Omar | frontend, and backend |
