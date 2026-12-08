@@ -8,7 +8,8 @@ The Python pipeline produces nine validated GeoPackage layers and a WorldPop Geo
 | --- | --- |
 | Sidra | Data engineering and frontend |
 | Aya | Spatial analysis |
-| Lana | MCP, LLM, and backend |
+| Lana | MCP, LLM |
+| Omar | frontend, and backend |
 | All members | Final integration and testing |
 
 The shared spatial files live in ignored local directories, and the legacy QGIS workspace is kept separately. DE-016 comprehensive building classification remains deferred because the source coverage is insufficient.
