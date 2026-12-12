@@ -7,7 +7,10 @@ import geopandas as gpd
 import pandas as pd
 
 from rubbleloop.data_access.spatial import load_vector_layer
-
+from rubbleloop.data_access.supplementary import (
+    load_localities,
+    load_neighborhoods,
+)
 
 DEBRIS_LAYER = "unep_debris_gaza"
 DEBRIS_FIELD = "debris_0725"
@@ -137,15 +140,8 @@ def analyze_debris_quantity_by_locality_neighborhood(
         columns=[DEBRIS_FIELD],
     )
 
-    localities = gpd.read_file(
-        root / LOCALITIES_PATH,
-        layer=LOCALITIES_LAYER,
-    )
-
-    neighborhoods = gpd.read_file(
-        root / NEIGHBORHOODS_PATH,
-        layer=NEIGHBORHOODS_LAYER,
-    )
+    localities = load_localities(root)
+    neighborhoods = load_neighborhoods(root)
 
     _validate_layer(debris, DEBRIS_LAYER)
     _validate_layer(localities, LOCALITIES_LAYER)
