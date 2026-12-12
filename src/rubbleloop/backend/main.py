@@ -15,6 +15,8 @@ from rubbleloop.backend.schemas import (
     PopulationMetadata,
 )
 
+from rubbleloop.backend.analysis import router as analysis_router
+
 import json
 import logging
 
@@ -37,6 +39,7 @@ app = FastAPI(
 )
 
 app.include_router(areas_router)
+app.include_router(analysis_router)
 
 @app.get("/")
 def root():
