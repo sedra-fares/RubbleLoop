@@ -5,7 +5,7 @@
 - Branch: `task/FE-001-streamlit-foundation`
 - Date: 2026-12-12
 - Status: Implementation and local validation complete.
-- Pull request: Pending.
+- Pull request: https://github.com/sedra-fares/RubbleLoop/pull/34.
 
 ## Objective
 
