@@ -6,7 +6,7 @@
 - Branch: `task/BE-003-geographic-filters`
 - Date: 2026-12-12
 - Status: Completed and locally validated.
-- Pull request: Pending.
+- Pull request: [#31](https://github.com/sedra-fares/RubbleLoop/pull/31) (Merged).
 
 ## Objective
 

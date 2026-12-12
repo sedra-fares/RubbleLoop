@@ -5,7 +5,7 @@
 - Branch: `task/BE-002-spatial-data-apis`
 - Date: 2026-12-11
 - Status: Implementation and local validation complete.
-- Pull request: Pending.
+- Pull request: [#27](https://github.com/sedra-fares/RubbleLoop/pull/27) (Merged).
 
 ## Objective
 

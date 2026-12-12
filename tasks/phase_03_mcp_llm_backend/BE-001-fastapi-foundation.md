@@ -5,7 +5,7 @@
 - Branch: `task/BE-001-fastapi-foundation`
 - Date: 2026-12-11
 - Status: Implementation and local validation complete.
-- Pull request: Pending.
+- Pull request: [#21](https://github.com/sedra-fares/RubbleLoop/pull/21) (Merged).
 
 ## Objective
 
