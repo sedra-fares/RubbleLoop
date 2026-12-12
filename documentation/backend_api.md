@@ -34,6 +34,12 @@ OpenAPI schema: http://127.0.0.1:8000/openapi.json
 | GET | `/layers/{layer_name}/metadata` | Vector metadata |
 | GET | `/layers/{layer_name}/features` | GeoJSON features |
 | GET | `/population/metadata` | Raster metadata |
+| GET | `/areas/governorates` | Governorate codes and bilingual names |
+| GET | `/areas/localities` | Localities filtered by governorate |
+| GET | `/areas/neighborhoods` | Neighborhoods filtered by locality |
+| GET | `/areas/geometry` | Selected area geometry and bounding box |
+| GET | `/areas/population` | PCBS locality population projections |
+
 
 ## Coordinate Reference Systems
 
@@ -122,10 +128,101 @@ and virtual environments must not be committed.
 The system supports reconstruction planning and
 decision-making. It does not certify safe debris removal.
 
+
+## Geographic Area Selection
+
+The geographic area APIs use the existing supplementary
+data access layer.
+
+Supported geographic levels:
+
+- Governorate
+- Locality
+- Neighborhood
+
+Governorates include their PCBS codes, Arabic and
+English names, and locality counts.
+
+Localities can be filtered using `governorate_code`.
+
+Neighborhoods can be filtered using `locality_code`.
+These relationships represent spatial intersections,
+not official administrative assignments.
+
+### Area Geometry
+
+GET /areas/geometry
+
+Required parameters:
+
+- `area_type`: governorate, locality, or neighborhood.
+- `area_code`: Identifier of the selected area.
+
+Returns a GeoJSON Feature in EPSG:4326, including its
+geometry and bounding box.
+
+### Geographic Feature Filtering
+
+The spatial features endpoint supports two additional
+query parameters:
+
+- `area_type`
+- `area_code`
+
+Both parameters must be supplied together.
+
+Example:
+
+GET /layers/unep_debris_gaza/features?area_type=governorate&area_code=2455&limit=100
+
+The API first uses the selected area's bounding box
+to retrieve spatial candidates, then applies a spatial
+intersection filter using the actual area geometry.
+
+The feature limit is applied after spatial filtering.
+
+Bounding box filtering and area filtering cannot be
+combined in the same request.
+
+Features are selected by intersection and are not
+clipped to the selected geographic boundary.
+
+### Locality Population
+
+GET /areas/population
+
+Parameters:
+
+- `locality_code`: Required PCBS locality identifier.
+- `year`: Integer between 2017 and 2026.
+- Default year: 2025.
+
+Population values are historical pre-2023 PCBS
+projections, not observed post-war population figures.
+
+Population values must not be presented as verified
+current population estimates.
+
+### Geographic API Error Handling
+
+- 404: Unknown geographic area or unavailable record.
+- 422: Invalid or incompatible request parameters.
+- 500: Geographic data processing error.
+- 503: Required supplementary dataset unavailable.
+
+### Geographic API Testing
+
+Run:
+
+```sh
+python -m pytest tests/test_backend_areas.py -v
+```
+
+The tests use synthetic data and mocked data access
+functions to avoid requiring restricted datasets.
+
 ## Future Integration
 
-- Geographic area selection.
-- Governorate, locality, and neighborhood filters.
 - Spatial statistics.
 - Hotspot and priority analysis results.
 - MCP and LLM assistant integration.
