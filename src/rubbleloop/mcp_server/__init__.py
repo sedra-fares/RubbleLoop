@@ -1,0 +1,1 @@
+"""MCP server for RubbleLoop spatial analysis tools."""
