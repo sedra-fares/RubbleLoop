@@ -3,6 +3,30 @@
 from rubbleloop.analysis.buffer_proximity import (
     find_features_within_distance,
 )
+from rubbleloop.mcp_server.schemas import (
+    BuildingDamageOutput,
+    RoadDamageOutput,
+    NearbyFeaturesOutput,
+)
+from rubbleloop.mcp_server.schemas import (
+    ResidentialExposureOutput,
+    PopulationExposureOutput,
+    PriorityRankingOutput,
+)
+from rubbleloop.mcp_server.schemas import (
+    DebrisStatisticsOutput,
+    DebrisByAreaOutput,
+    DebrisClustersOutput,
+)
+from rubbleloop.analysis.residential_debris_exposure import (
+    analyze_residential_debris_exposure,
+)
+from typing import Annotated
+from pydantic import Field
+
+from rubbleloop.mcp_server.schemas import (
+    ResidentialDebrisExposureOutput,
+)
 from pyproj import CRS as PyprojCRS
 from rasterio.crs import CRS as RasterioCRS
 from datetime import date, datetime
@@ -75,7 +99,7 @@ def _json_safe(value):
 
     return value
 
-def get_debris_statistics() -> dict:
+def get_debris_statistics() -> DebrisStatisticsOutput:
     """Return Gaza-wide estimated debris statistics in metric tonnes.
 
     Includes total known debris, descriptive statistics, percentiles,
@@ -86,15 +110,18 @@ def get_debris_statistics() -> dict:
     This tool does not provide locality-specific statistics.
     """
     result = analyze_debris_distribution(PROJECT_ROOT)
-
-    return _json_safe(result)
+    return DebrisStatisticsOutput.model_validate(
+        _json_safe(result)
+    )
 
 
 def get_debris_by_area(
     area_type: Literal["locality", "neighborhood"],
-    area_code: str | None = None,
-    limit: int = 10,
-) -> dict:
+    area_code: Annotated[
+    str, Field(min_length=1, pattern=r"\S")
+] | None = None,
+    limit: Annotated[int, Field(ge=1, le=193, strict=True)] = 10,
+) -> DebrisByAreaOutput:
     """Return estimated debris quantities by locality or neighborhood.
 
     Args:
@@ -143,21 +170,23 @@ def get_debris_by_area(
             reverse=True,
         )[:limit]
 
-    return _json_safe({
-        "area_type": area_type,
-        "area_code": area_code,
-        "unit": "metric tonnes",
-        "source": "UNEP July 2025",
-        "method": "Proportional spatial intersection",
-        "total_available_areas": len(rows),
-        "returned_areas": len(selected),
-        "results": selected,
-        "limitations": [
-            "Unknown debris quantities are excluded.",
-            "Zero estimated tonnes does not confirm absence of debris.",
-            "Debris is assumed uniformly distributed within each cell.",
-        ],
-    })
+    return DebrisByAreaOutput.model_validate(
+        _json_safe({
+            "area_type": area_type,
+            "area_code": area_code,
+            "unit": "metric tonnes",
+            "source": "UNEP July 2025",
+            "method": "Proportional spatial intersection",
+            "total_available_areas": len(rows),
+            "returned_areas": len(selected),
+            "results": selected,
+            "limitations": [
+                "Unknown debris quantities are excluded.",
+                "Zero estimated tonnes does not confirm absence of debris.",
+                "Debris is assumed uniformly distributed within each cell.",
+            ],
+        })
+    )
 
 
 
@@ -165,8 +194,10 @@ def get_building_damage(
     group_by: Literal[
         "damage_class", "governorate", "municipality"
     ] = "damage_class",
-    area_name: str | None = None,
-) -> dict:
+    area_name: Annotated[
+    str, Field(min_length=1, pattern=r"\S")
+] | None = None,
+) -> BuildingDamageOutput:
     """Return UNOSAT building damage distribution statistics.
 
     Args:
@@ -207,7 +238,7 @@ def get_building_damage(
         if not rows:
             raise ValueError(f"Area not found: {area_name}")
 
-    return _json_safe({
+    return BuildingDamageOutput.model_validate(_json_safe({
         "source": "UNOSAT",
         "group_by": group_by,
         "area_name": area_name,
@@ -221,14 +252,14 @@ def get_building_damage(
             "Results do not establish the percentage of all "
             "existing buildings that are damaged.",
         ],
-    })
+    }))
 
 
 def get_debris_clusters(
-    eps: float = 250.0,
-    min_samples: int = 5,
-    limit: int = 10,
-) -> dict:
+    eps: Annotated[float, Field(gt=0, allow_inf_nan=False, strict=True)] = 250.0,
+    min_samples: Annotated[int, Field(ge=1, strict=True)] = 5,
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 10,
+) -> DebrisClustersOutput:
     """Return spatial debris clusters ranked by known debris tonnes.
 
     Args:
@@ -260,7 +291,7 @@ def get_debris_clusters(
         reverse=True,
     )[:limit]
 
-    return _json_safe({
+    return DebrisClustersOutput.model_validate(_json_safe({
         "source": "UNEP July 2025",
         "algorithm": result["algorithm"],
         "crs": result["crs"],
@@ -278,7 +309,7 @@ def get_debris_clusters(
             "Unknown debris quantities are excluded from totals.",
             "Noise cells are not included in ranked clusters.",
         ],
-    })
+    }))
 
 
 def find_nearby_features(
@@ -289,9 +320,11 @@ def find_nearby_features(
         "unosat_buildings_gaza",
         "residential_areas_gaza",
     ],
-    distance_m: float = 500.0,
-    limit: int = 20,
-) -> dict:
+    distance_m: Annotated[
+        float, Field(gt=0, allow_inf_nan=False, strict=True)
+    ] = 500.0,
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 20,
+) -> NearbyFeaturesOutput:
     """Find target features near cells with positive debris estimates.
 
     Args:
@@ -342,7 +375,7 @@ def find_nearby_features(
         columns=nearby.geometry.name
     )
 
-    return _json_safe({
+    return NearbyFeaturesOutput.model_validate(_json_safe({
         "source_layer": "unep_debris_gaza",
         "target_layer": target_layer,
         "distance_m": distance_m,
@@ -356,11 +389,13 @@ def find_nearby_features(
             "Facility records may represent duplicate real-world facilities.",
             "Returned features are not ranked by distance.",
         ],
-    })
+    }))
 
 def get_road_damage(
-    distance_m: float = 100.0,
-) -> dict:
+    distance_m: Annotated[
+        float, Field(gt=0, allow_inf_nan=False, strict=True)
+    ] = 100.0,
+) -> RoadDamageOutput:
     """Return UNOSAT road damage and building proximity statistics.
 
     Args:
@@ -386,7 +421,7 @@ def get_road_damage(
 
     result = summarize_road_damage(analysis)
 
-    return _json_safe({
+    return RoadDamageOutput.model_validate(_json_safe({
         "source": "UNOSAT",
         "distance_m": distance_m,
         "length_unit": "metres",
@@ -397,7 +432,7 @@ def get_road_damage(
             "Proximity is measured against building assessment features.",
             "Results do not establish current road passability.",
         ],
-    })
+    }))
 
 
 def _select_residential_results(
@@ -432,9 +467,11 @@ def _select_residential_results(
 
 
 def get_residential_exposure(
-    osm_id: str | None = None,
-    limit: int = 10,
-) -> dict:
+    osm_id: Annotated[
+    str, Field(min_length=1, pattern=r"\S")
+] | None = None,
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 10,
+) -> ResidentialExposureOutput:
     """Return building assessment exposure within residential areas.
 
     Args:
@@ -465,7 +502,7 @@ def get_residential_exposure(
         if key != "exposure_by_residential_area"
     }
 
-    return _json_safe({
+    return ResidentialExposureOutput.model_validate(_json_safe({
         "source": "UNOSAT and OSM",
         "osm_id": osm_id,
         "summary": summary,
@@ -477,13 +514,15 @@ def get_residential_exposure(
             "This analysis does not directly measure debris exposure.",
             "Counts across overlapping areas may include repeated features.",
         ],
-    })
+    }))
 
 
 def get_population_exposure(
-    osm_id: str | None = None,
-    limit: int = 10,
-) -> dict:
+    osm_id: Annotated[
+        str, Field(min_length=1, pattern=r"\S")
+    ] | None = None,
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 10,
+) -> PopulationExposureOutput:
     """Return estimated population within mapped residential zones.
 
     Args:
@@ -513,7 +552,7 @@ def get_population_exposure(
         if key != "population_by_residential_area"
     }
 
-    return _json_safe({
+    return PopulationExposureOutput.model_validate(_json_safe({
         "source": "WorldPop 2025 and OSM",
         "osm_id": osm_id,
         "unit": "estimated people",
@@ -528,12 +567,14 @@ def get_population_exposure(
             "Population totals may overlap across residential zones.",
             "This analysis does not directly count people near debris.",
         ],
-    })
+    }))
 
 def get_priority_ranking(
-    osm_id: str | None = None,
-    limit: int = 10,
-) -> dict:
+    osm_id: Annotated[
+        str, Field(min_length=1, pattern=r"\S")
+    ] | None = None,
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 10,
+) -> PriorityRankingOutput:
     """Return reconstruction priority scores for residential areas.
 
     Args:
@@ -578,7 +619,7 @@ def get_priority_ranking(
         for row in selected
     ]
 
-    return _json_safe({
+    return PriorityRankingOutput.model_validate(_json_safe({
         "source": "UNOSAT, UNEP, WorldPop and OSM",
         "osm_id": osm_id,
         "summary": result["summary"],
@@ -593,4 +634,98 @@ def get_priority_ranking(
             "Facility proximity does not confirm facility operation.",
             "Scores do not establish safe debris removal conditions.",
         ],
-    })
+    }))
+
+
+def get_residential_debris_exposure(
+    osm_id: Annotated[
+        str, Field(min_length=1, pattern=r"\S")
+    ] | None = None,
+    rank_by: Literal[
+        "allocated_debris_tonnes",
+        "debris_tonnes_per_km2",
+    ] = "allocated_debris_tonnes",
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 10,
+) -> ResidentialDebrisExposureOutput:
+    """Return estimated debris exposure within mapped residential areas.
+
+    Args:
+        osm_id: Optional exact OSM residential area identifier.
+        rank_by: Rank by allocated debris tonnes or debris density.
+        limit: Maximum number of returned areas (1-100).
+
+    Uses UNEP July 2025 debris estimates and proportional
+    spatial intersection with mapped residential polygons.
+
+    Overlapping residential polygons are handled to avoid
+    double-counting source-cell debris quantities.
+    """
+
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+
+    if rank_by not in (
+        "allocated_debris_tonnes",
+        "debris_tonnes_per_km2",
+    ):
+        raise ValueError("Invalid ranking criterion")
+
+    analysis = analyze_residential_debris_exposure(
+        PROJECT_ROOT
+    )
+
+    total_debris = float(
+        analysis["allocated_debris_tonnes"].sum()
+    )
+
+    records = analysis.drop(
+        columns=[analysis.geometry.name]
+    ).copy()
+
+    records["osm_id"] = records["osm_id"].astype(str)
+
+    records = records.sort_values(
+        [rank_by, "osm_id"],
+        ascending=[False, True],
+    ).reset_index(drop=True)
+
+    records["rank"] = records.index + 1
+
+    if osm_id is not None:
+        selected = records[
+            records["osm_id"] == osm_id
+        ]
+
+        if selected.empty:
+            raise ValueError(
+                f"Unknown residential area: {osm_id}"
+            )
+    else:
+        selected = records.head(limit)
+
+    return ResidentialDebrisExposureOutput.model_validate(_json_safe({
+        "source": "UNEP July 2025 and OSM residential areas",
+        "osm_id": osm_id,
+        "rank_by": rank_by,
+        "summary": {
+            "total_residential_areas": len(records),
+            "total_allocated_debris_tonnes": total_debris,
+        },
+        "units": {
+            "allocated_debris_tonnes": "metric tonnes",
+            "residential_area_km2": "square kilometres",
+            "debris_tonnes_per_km2": "tonnes per square kilometre",
+        },
+        "returned_areas": len(selected),
+        "results": selected.to_dict(orient="records"),
+        "limitations": [
+            "Results cover mapped residential polygons only.",
+            "Debris is assumed uniformly distributed within each source cell.",
+            "Overlapping residential areas are handled to avoid double-counting.",
+            "Unknown or invalid debris estimates are excluded.",
+            "Zero allocated debris does not establish absence of debris.",
+            "Residential area names may be missing.",
+            "OSM identifiers are not locality or neighborhood codes.",
+            "Results do not establish actual safety or removal feasibility.",
+        ],
+    }))

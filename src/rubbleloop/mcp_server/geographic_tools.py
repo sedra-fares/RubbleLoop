@@ -13,7 +13,16 @@ from rubbleloop.data_access.geography import (
     resolve_area_geometry,
 )
 import geopandas as gpd
+from typing import Annotated
+from pydantic import Field
 
+from rubbleloop.mcp_server.schemas import (
+    LocationResolutionOutput,
+    LocalityPopulationOutput,
+    AreaRelationshipsOutput,
+    AreaGeometryOutput,
+    FeaturesByAreaOutput,
+)
 from rubbleloop.data_access.spatial import (
     load_vector_layer,
     get_vector_info,
@@ -53,9 +62,9 @@ VectorLayer = Literal[
 def get_features_by_area(
     layer_name: VectorLayer,
     area_type: AreaType,
-    area_code: str,
-    limit: int = 20,
-) -> dict:
+    area_code: Annotated[str, Field(min_length=1, pattern=r"\S")],
+    limit: Annotated[int, Field(ge=1, le=100, strict=True)] = 20,
+) -> FeaturesByAreaOutput:
     """Retrieve spatial features intersecting a geographic area.
 
     Args:
@@ -120,7 +129,7 @@ def get_features_by_area(
             "attributes": attributes,
         })
 
-    return _json_safe({
+    return FeaturesByAreaOutput.model_validate(_json_safe({
         "layer_name": layer_name,
         "area_type": area_type,
         "area_code": area_code,
@@ -137,13 +146,13 @@ def get_features_by_area(
             "Feature counts do not necessarily represent unique real-world objects.",
             "Whole-feature quantities must not be interpreted as area-specific totals.",
         ],
-    })
+    }))
 
 
 def resolve_location(
-    name: str,
+    name: Annotated[str, Field(min_length=1, pattern=r"\S")],
     area_type: AreaType | None = None,
-) -> dict:
+) -> LocationResolutionOutput:
     """Resolve an Arabic or English geographic name or code.
 
     Args:
@@ -161,13 +170,15 @@ def resolve_location(
         repository_root=PROJECT_ROOT,
     )
 
-    return _json_safe(result)
+    return LocationResolutionOutput.model_validate(
+        _json_safe(result)
+    )
 
 
 def get_locality_population(
-    locality_code: str,
-    year: int = 2025,
-) -> dict:
+    locality_code: Annotated[str, Field(min_length=1, pattern=r"\S")],
+    year: Annotated[int, Field(ge=2017, le=2026, strict=True)] = 2025,
+) -> LocalityPopulationOutput:
     """Return PCBS population projections for a locality.
 
     Args:
@@ -222,12 +233,13 @@ def get_locality_population(
     locality = selected_locality.iloc[0]
     record = selected_population.iloc[0]
 
-    return _json_safe({
-        "area_type": "locality",
-        "locality_code": locality_code,
-        "name_en": locality["NAMEEN"],
-        "name_ar": locality["NAMEAR"],
-        "year": int(record["year"]),
+    return LocalityPopulationOutput.model_validate(
+        _json_safe({
+            "area_type": "locality",
+            "locality_code": locality_code,
+            "name_en": locality["NAMEEN"],
+            "name_ar": locality["NAMEAR"],
+            "year": int(record["year"]),
         "population": int(record["population"]),
         "data_type": str(record["data_type"]),
         "source": "PCBS",
@@ -237,13 +249,13 @@ def get_locality_population(
             "Results do not represent observed current population.",
             "Post-2023 displacement is not reflected.",
         ],
-    })
+    }))
 
 
 def get_area_relationships(
     area_type: Literal["locality", "neighborhood"],
-    area_code: str,
-) -> dict:
+    area_code:Annotated[str, Field(min_length=1, pattern=r"\S")],
+) -> AreaRelationshipsOutput:
     """Return spatial relationships between localities and neighborhoods.
 
     Args:
@@ -338,12 +350,13 @@ def get_area_relationships(
             "is_dominant": bool(row["is_dominant"]),
         })
 
-    return _json_safe({
-        "selected_area": selected_area,
-        "related_area_type": related_type,
-        "relationship_type": "spatial_intersection",
-        "total_relationships": len(results),
-        "dominant_relationships": sum(
+    return AreaRelationshipsOutput.model_validate(
+        _json_safe({
+            "selected_area": selected_area,
+            "related_area_type": related_type,
+            "relationship_type": "spatial_intersection",
+            "total_relationships": len(results),
+            "dominant_relationships": sum(
             row["is_dominant"] for row in results
         ),
         "results": results,
@@ -354,13 +367,13 @@ def get_area_relationships(
             "Percentages represent shares of neighborhood area.",
             "Small intersections may result from boundary differences.",
         ],
-    })
+    }))
 
 
 def get_area_geometry(
     area_type: AreaType,
-    area_code: str,
-) -> dict:
+    area_code:Annotated[str, Field(min_length=1, pattern=r"\S")],
+) -> AreaGeometryOutput:
     """Return geographic boundaries as WGS84 GeoJSON.
 
     Args:
@@ -377,12 +390,14 @@ def get_area_geometry(
         repository_root=PROJECT_ROOT,
     )
 
-    return _json_safe({
-        "type": "Feature",
-        "properties": {
-            "area_type": area_type,
-            "area_code": area_code,
-        },
-        "geometry": mapping(geometry),
-        "bbox": list(geometry.bounds),
-    })
+    return AreaGeometryOutput.model_validate(
+        _json_safe({
+            "type": "Feature",
+            "properties": {
+                "area_type": area_type,
+                "area_code": area_code,
+            },
+            "geometry": mapping(geometry),
+            "bbox": list(geometry.bounds),
+        })
+    )
