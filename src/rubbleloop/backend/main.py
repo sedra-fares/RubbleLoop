@@ -20,6 +20,13 @@ import logging
 
 from pyproj import Transformer
 
+from typing import Literal
+
+from rubbleloop.backend.areas import (
+    router as areas_router,
+    resolve_area_geometry,
+)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -29,6 +36,7 @@ app = FastAPI(
     version="0.1.0",
 )
 
+app.include_router(areas_router)
 
 @app.get("/")
 def root():
@@ -101,6 +109,7 @@ def get_layer_metadata(layer_name: str):
         500: {"description": "Spatial data processing error"},
     },
 )
+
 def get_layer_features(
     layer_name: str,
     limit: int = Query(default=500, ge=1, le=5000),
@@ -108,10 +117,32 @@ def get_layer_features(
         default=None,
         description="west,south,east,north in EPSG:4326",
     ),
+    area_type: Literal[
+        "governorate",
+        "locality",
+        "neighborhood",
+    ] | None = Query(default=None),
+    area_code: str | None = Query(
+        default=None,
+        min_length=1,
+    ),
 ):
     """Return spatial features as WGS84 GeoJSON."""
 
     bounds = None
+    area_geometry = None
+
+    if (area_type is None) != (area_code is None):
+        raise HTTPException(
+            status_code=422,
+            detail="area_type and area_code must be provided together.",
+        )
+
+    if bbox is not None and area_type is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Use either bbox or geographic area filtering.",
+        )
 
     if bbox is not None:
         try:
@@ -153,6 +184,14 @@ def get_layer_features(
 
         info = get_vector_info(PROJECT_ROOT, layer_name)
 
+        if area_type is not None:
+            area_geometry = resolve_area_geometry(
+                area_type,
+                area_code,
+            )
+
+            bounds = area_geometry.bounds
+
         if bounds is None and info["feature_count"] > 20000:
             raise HTTPException(
                 status_code=422,
@@ -180,12 +219,21 @@ def get_layer_features(
             bbox=native_bbox,
         )
 
+        if gdf.crs is None:
+            raise ValueError("Missing spatial CRS")
+
+        if area_geometry is not None:
+            geographic_geometry = gdf.to_crs(
+                "EPSG:4326"
+            ).geometry
+
+            gdf = gdf.loc[
+                geographic_geometry.intersects(area_geometry)
+            ].copy()
+
         matched_count = len(gdf)
 
         gdf = gdf.head(limit).copy()
-
-        if gdf.crs is None:
-            raise ValueError("Missing spatial CRS")
 
         gdf.geometry = gdf.geometry.force_2d()
         gdf = gdf.to_crs("EPSG:4326")
@@ -224,6 +272,7 @@ def get_layer_features(
             status_code=500,
             detail="Unable to process spatial features.",
         )
+
 
 @app.get(
     "/population/metadata",
