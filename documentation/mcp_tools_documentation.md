@@ -382,3 +382,77 @@ Project regression:
 
 The two deselected tests concern Windows symlink
 permissions.
+
+## Geographic Integration Tools
+
+The geographic tools provide location resolution, population retrieval, geographic relationships, boundary geometries, and spatial feature filtering.
+
+### resolve_location
+
+**Inputs**
+
+- `name`: string, required.
+- `area_type`: optional governorate, locality, or neighborhood.
+
+**Output:** Query information, resolution status, match count, and matching geographic records.
+
+Possible statuses: `resolved`, `ambiguous`, and `not_found`.
+
+Supports Arabic and English names, normalized names, configured aliases, and exact geographic identifiers.
+
+### get_locality_population
+
+**Inputs**
+
+- `locality_code`: string, required.
+- `year`: integer, 2017–2026, default 2025.
+
+**Output:** Locality identifiers, names, year, population, data type, source, and limitations.
+
+Population projections do not represent observed current population or post-2023 displacement.
+
+### get_area_relationships
+
+**Inputs**
+
+- `area_type`: locality or neighborhood.
+- `area_code`: string, required.
+
+**Output:** Selected area, related areas, intersection areas in square metres, neighborhood coverage percentages, and dominant relationship indicators.
+
+All recorded intersections are preserved. These relationships do not establish official administrative membership.
+
+### get_area_geometry
+
+**Inputs**
+
+- `area_type`: governorate, locality, or neighborhood.
+- `area_code`: string, required.
+
+**Output:** WGS84 GeoJSON Feature containing geometry, geographic identifiers, and bounding box.
+
+Governorate boundaries are derived from locality polygons.
+
+### get_features_by_area
+
+**Inputs**
+
+- `layer_name`: approved RubbleLoop vector layer.
+- `area_type`: governorate, locality, or neighborhood.
+- `area_code`: string, required.
+- `limit`: integer, 1–100, default 20.
+
+**Output:** Total layer features, matched features, returned features, truncation indicator, source identifiers, feature attributes, and limitations.
+
+The tool uses native-CRS bounding-box filtering followed by exact spatial intersection. Returned features are not clipped or ranked.
+
+Whole-feature quantities must not be interpreted as area-specific totals.
+
+### Geographic Query Workflow
+
+1. Resolve the geographic name using `resolve_location`.
+2. Request clarification when multiple matches exist.
+3. Use the resolved geographic identifier with the appropriate analysis or geographic tool.
+4. Generate an explanation grounded in the returned data, methodology, and limitations.
+
+Formal machine-readable output schemas will be finalized under MCP-004.

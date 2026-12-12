@@ -1,5 +1,5 @@
 
-"""MCP server foundation for RubbleLoop."""
+"""MCP server for RubbleLoop spatial decision support."""
 
 from mcp.server.mcpserver import MCPServer
 
@@ -15,6 +15,14 @@ from rubbleloop.mcp_server.analysis_tools import (
     get_priority_ranking,
 )
 
+from rubbleloop.mcp_server.geographic_tools import (
+    resolve_location,
+    get_locality_population,
+    get_area_relationships,
+    get_area_geometry,
+    get_features_by_area,
+)
+
 
 mcp = MCPServer("RubbleLoop")
 
@@ -28,6 +36,7 @@ def health_check() -> dict[str, str]:
     }
 
 
+# Spatial analysis tools
 mcp.tool()(get_debris_statistics)
 mcp.tool()(get_debris_by_area)
 mcp.tool()(get_building_damage)
@@ -37,6 +46,14 @@ mcp.tool()(get_road_damage)
 mcp.tool()(get_residential_exposure)
 mcp.tool()(get_population_exposure)
 mcp.tool()(get_priority_ranking)
+
+
+# Geographic tools
+mcp.tool()(resolve_location)
+mcp.tool()(get_locality_population)
+mcp.tool()(get_area_relationships)
+mcp.tool()(get_area_geometry)
+mcp.tool()(get_features_by_area)
 
 
 def main() -> None:
