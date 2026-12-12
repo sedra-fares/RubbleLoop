@@ -39,6 +39,12 @@ OpenAPI schema: http://127.0.0.1:8000/openapi.json
 | GET | `/areas/neighborhoods` | Neighborhoods filtered by locality |
 | GET | `/areas/geometry` | Selected area geometry and bounding box |
 | GET | `/areas/population` | PCBS locality population projections |
+| GET | `/analysis/debris` | Debris distribution statistics |
+| GET | `/analysis/building-damage` | Building damage statistics |
+| GET | `/analysis/hotspots` | DBSCAN debris clustering |
+| GET | `/analysis/residential-exposure` | Residential damage exposure |
+| GET | `/analysis/population-exposure` | WorldPop population exposure |
+| GET | `/analysis/priority` | Multi-criteria priority ranking |
 
 
 ## Coordinate Reference Systems
@@ -221,9 +227,128 @@ python -m pytest tests/test_backend_areas.py -v
 The tests use synthetic data and mocked data access
 functions to avoid requiring restricted datasets.
 
+
+## Spatial Analysis APIs
+
+The backend exposes existing spatial analysis functions
+through dedicated read-only API endpoints.
+
+Spatial analysis algorithms remain in the analysis layer.
+The backend is responsible for execution, parameter
+validation, serialization, and error handling.
+
+### Debris Statistics
+
+GET /analysis/debris
+
+Returns descriptive debris statistics, including known
+and missing cells, estimated debris quantities,
+central tendency, and percentiles.
+
+### Building Damage Statistics
+
+GET /analysis/building-damage
+
+Returns damage class distributions and administrative
+area breakdowns from the UNOSAT building damage dataset.
+
+### Debris Hotspots
+
+GET /analysis/hotspots
+
+Uses the existing DBSCAN spatial clustering implementation.
+
+Parameters:
+
+- `eps`: Positive finite distance in projected CRS units.
+- Default eps: 250.
+- `min_samples`: Positive integer.
+- Default min_samples: 5.
+
+Returns cluster statistics, noise counts, and source
+feature assignments.
+
+Noise features use cluster ID -1.
+
+Cluster assignments can be matched with the source
+debris feature identifiers.
+
+### Residential Exposure
+
+GET /analysis/residential-exposure
+
+Returns residential-area exposure statistics based on
+mapped UNOSAT damage sites.
+
+### Population Exposure
+
+GET /analysis/population-exposure
+
+Returns WorldPop zonal population estimates using
+pixel-center inclusion and an all-touched sensitivity
+comparison.
+
+These estimates must not be interpreted as verified
+current population counts.
+
+### Priority Ranking
+
+GET /analysis/priority
+
+Returns residential-area priority scores and ranks.
+
+The existing scoring model uses:
+
+- Building damage: 40%.
+- Debris: 30%.
+- Population exposure: 20%.
+- Critical facilities proximity: 10%.
+
+Scores range from 0 to 100 and represent relative
+priority within the analyzed dataset.
+
+Residential analysis records can be associated with
+map geometries using `osm_id`.
+
+### Analysis Response Handling
+
+- Analysis output fields are preserved.
+- NumPy scalar values are converted to JSON-compatible values.
+- CRS objects are converted to strings.
+- Missing and non-finite values are serialized as null.
+- Missing datasets return HTTP 503.
+- Processing failures return HTTP 500.
+- Invalid hotspot parameters return HTTP 422.
+
+### Analysis Limitations
+
+Analysis endpoints currently operate on the configured
+datasets as a whole.
+
+Geographic feature filters do not automatically
+recalculate area-specific analysis statistics.
+
+Analysis results contain statistics and identifiers.
+Map geometry is retrieved through existing spatial APIs.
+
+Results are calculated on demand. Caching and additional
+performance optimization remain future work.
+
+DBSCAN clusters and priority scores support exploratory
+analysis and reconstruction planning. They do not
+certify operational safety.
+
+### Analysis API Testing
+
+Run:
+
+    python -m pytest tests/test_backend_analysis.py -v
+
+The API tests use mocked analysis functions and do not
+require restricted datasets.
+
 ## Future Integration
 
-- Spatial statistics.
-- Hotspot and priority analysis results.
 - MCP and LLM assistant integration.
 - Streamlit frontend integration.
+- Analysis result caching and performance optimization.

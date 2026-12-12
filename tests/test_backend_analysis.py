@@ -1,0 +1,242 @@
+
+"""Tests for the spatial analysis API integration."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fastapi.testclient import TestClient
+from rasterio.crs import CRS
+
+from rubbleloop.backend import analysis, main
+
+
+client = TestClient(main.app)
+
+
+CASES = [
+    (
+        "debris",
+        "analyze_debris_distribution",
+        {"total_cells": 10},
+    ),
+    (
+        "building-damage",
+        "analyze_building_damage_distribution",
+        {"total_buildings": 20},
+    ),
+    (
+        "hotspots",
+        "analyze_debris_clustering",
+        {"cluster_count": 2},
+    ),
+    (
+        "residential-exposure",
+        "analyze_residential_exposure",
+        {"exposure_by_residential_area": []},
+    ),
+    (
+        "population-exposure",
+        "analyze_population_exposure",
+        {"total_estimated_population": 50.0},
+    ),
+    (
+        "priority",
+        "analyze_priority_scoring",
+        {
+            "priority_by_residential_area": [
+                {"priority_rank": 1}
+            ]
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "path, function_name, payload",
+    CASES,
+)
+def test_analysis_endpoint(
+    monkeypatch,
+    path,
+    function_name,
+    payload,
+):
+    def fake(root, **kwargs):
+        assert root == main.PROJECT_ROOT
+
+        if path == "hotspots":
+            assert kwargs == {
+                "eps": 250.0,
+                "min_samples": 5,
+            }
+        else:
+            assert kwargs == {}
+
+        return payload
+
+    monkeypatch.setattr(
+        analysis,
+        function_name,
+        fake,
+    )
+
+    response = client.get(f"/analysis/{path}")
+
+    assert response.status_code == 200
+    assert response.json() == payload
+
+
+def test_custom_hotspot_parameters(monkeypatch):
+    def fake(root, **kwargs):
+        return kwargs
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_debris_clustering",
+        fake,
+    )
+
+    response = client.get(
+        "/analysis/hotspots?eps=500&min_samples=3"
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "eps": 500.0,
+        "min_samples": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "eps=0",
+        "eps=-1",
+        "eps=nan",
+        "eps=inf",
+        "min_samples=0",
+        "min_samples=1.5",
+    ],
+)
+def test_invalid_hotspot_parameters(
+    monkeypatch,
+    query,
+):
+    def fake(*args, **kwargs):
+        pytest.fail(
+            "Invalid parameters reached the analysis function"
+        )
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_debris_clustering",
+        fake,
+    )
+
+    response = client.get(
+        f"/analysis/hotspots?{query}"
+    )
+
+    assert response.status_code == 422
+
+
+def test_json_serialization(monkeypatch):
+    payload = {
+        "population_raster_crs": CRS.from_epsg(4326),
+        "population_by_residential_area": [
+            {
+                "osm_id": np.int64(101),
+                "name": pd.NA,
+                "estimated_population": np.float32(12.5),
+            },
+            {
+                "osm_id": "102",
+                "name": np.nan,
+                "estimated_population": 0.0,
+            },
+        ],
+    }
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_population_exposure",
+        lambda root: payload,
+    )
+
+    response = client.get(
+        "/analysis/population-exposure"
+    )
+
+    assert response.status_code == 200
+
+    assert response.json() == {
+        "population_raster_crs": "EPSG:4326",
+        "population_by_residential_area": [
+            {
+                "osm_id": 101,
+                "name": None,
+                "estimated_population": 12.5,
+            },
+            {
+                "osm_id": "102",
+                "name": None,
+                "estimated_population": 0.0,
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "path, function_name, payload",
+    CASES,
+)
+def test_missing_dataset(
+    monkeypatch,
+    path,
+    function_name,
+    payload,
+):
+    def fake(*args, **kwargs):
+        raise FileNotFoundError("private/data/path")
+
+    monkeypatch.setattr(
+        analysis,
+        function_name,
+        fake,
+    )
+
+    response = client.get(f"/analysis/{path}")
+
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Required analysis dataset is unavailable."
+    }
+
+
+def test_processing_error(monkeypatch):
+    def fake(root):
+        raise ValueError("private processing details")
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_debris_distribution",
+        fake,
+    )
+
+    response = client.get("/analysis/debris")
+
+    assert response.status_code == 500
+
+    assert response.json() == {
+        "detail": "Unable to perform spatial analysis."
+    }
+
+
+def test_openapi_analysis_routes():
+    paths = client.get("/openapi.json").json()["paths"]
+
+    for path, _, _ in CASES:
+        assert "get" in paths[f"/analysis/{path}"]
