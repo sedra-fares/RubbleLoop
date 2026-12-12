@@ -3,6 +3,18 @@
 
 from mcp.server.mcpserver import MCPServer
 
+from rubbleloop.mcp_server.analysis_tools import (
+    get_debris_statistics,
+    get_debris_by_area,
+    get_building_damage,
+    get_debris_clusters,
+    find_nearby_features,
+    get_road_damage,
+    get_residential_exposure,
+    get_population_exposure,
+    get_priority_ranking,
+)
+
 
 mcp = MCPServer("RubbleLoop")
 
@@ -14,6 +26,17 @@ def health_check() -> dict[str, str]:
         "status": "ok",
         "service": "RubbleLoop MCP Server",
     }
+
+
+mcp.tool()(get_debris_statistics)
+mcp.tool()(get_debris_by_area)
+mcp.tool()(get_building_damage)
+mcp.tool()(get_debris_clusters)
+mcp.tool()(find_nearby_features)
+mcp.tool()(get_road_damage)
+mcp.tool()(get_residential_exposure)
+mcp.tool()(get_population_exposure)
+mcp.tool()(get_priority_ranking)
 
 
 def main() -> None:
