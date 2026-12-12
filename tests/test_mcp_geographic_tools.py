@@ -109,7 +109,7 @@ def test_geographic_catalog(geographic_data):
 def test_location_resolution(
     geographic_data, name, expected_code
 ):
-    result = tools.resolve_location(name)
+    result = tools.resolve_location(name).model_dump(mode="json")
 
     assert result["status"] == "resolved"
     assert result["match_count"] == 1
@@ -117,7 +117,7 @@ def test_location_resolution(
 
 
 def test_ambiguous_location(geographic_data):
-    result = tools.resolve_location("غزة")
+    result = tools.resolve_location("غزة").model_dump(mode="json")
 
     assert result["status"] == "ambiguous"
     assert result["match_count"] == 2
@@ -126,14 +126,14 @@ def test_ambiguous_location(geographic_data):
 def test_location_type_filter(geographic_data):
     result = tools.resolve_location(
         "غزة", area_type="locality"
-    )
+    ).model_dump(mode="json")
 
     assert result["status"] == "resolved"
     assert result["matches"][0]["area_code"] == "24602825"
 
 
 def test_unknown_location(geographic_data):
-    result = tools.resolve_location("London")
+    result = tools.resolve_location("London").model_dump(mode="json")
 
     assert result["status"] == "not_found"
     assert result["matches"] == []
@@ -164,7 +164,7 @@ def test_locality_population(geographic_data, monkeypatch):
 
     result = tools.get_locality_population(
         "24552790", 2025
-    )
+    ).model_dump(mode="json")
 
     assert result["population"] == 221288
     assert result["year"] == 2025
@@ -206,7 +206,7 @@ def relationship_data(geographic_data, monkeypatch):
 def test_locality_relationships(relationship_data):
     result = tools.get_area_relationships(
         "locality", "24552790"
-    )
+    ).model_dump(mode="json")
 
     assert result["total_relationships"] == 1
     assert result["dominant_relationships"] == 1
@@ -216,7 +216,7 @@ def test_locality_relationships(relationship_data):
 def test_neighborhood_relationships(relationship_data):
     result = tools.get_area_relationships(
         "neighborhood", "2550525"
-    )
+    ).model_dump(mode="json")
 
     assert result["total_relationships"] == 2
     assert result["dominant_relationships"] == 1
@@ -246,7 +246,7 @@ def test_area_geometry(
 ):
     result = tools.get_area_geometry(
         area_type, area_code
-    )
+    ).model_dump(mode="json")
 
     assert result["type"] == "Feature"
     assert result["properties"]["area_code"] == area_code
@@ -290,7 +290,7 @@ def test_feature_filtering(geographic_data, monkeypatch):
         "locality",
         "24552790",
         limit=1,
-    )
+    ).model_dump(mode="json")
 
     assert result["total_layer_features"] == 3
     assert result["matched_features"] == 2

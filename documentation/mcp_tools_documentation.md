@@ -456,3 +456,178 @@ Whole-feature quantities must not be interpreted as area-specific totals.
 4. Generate an explanation grounded in the returned data, methodology, and limitations.
 
 Formal machine-readable output schemas will be finalized under MCP-004.
+
+## MCP Tool Contracts and Validation
+
+### Registered Tools
+
+The RubbleLoop MCP server exposes 16 tools:
+
+- 1 health-check tool.
+- 10 spatial analysis tools.
+- 5 geographic tools.
+
+All registered tools expose input and output JSON schemas.
+
+### Typed Output Contracts
+
+Spatial analysis and geographic tool responses are defined
+using Pydantic models in:
+
+`src/rubbleloop/mcp_server/schemas.py`
+
+The output contracts provide:
+
+- Explicit response fields and data types.
+- Nested models for structured analysis results.
+- Numeric range constraints.
+- Nullable fields for missing information.
+- Rejection of unexpected output fields.
+- Rejection of non-finite numeric values.
+- JSON-compatible serialization.
+
+Direct Python callers can serialize typed responses using:
+
+`result.model_dump(mode="json")`
+
+The health-check tool retains its dictionary response.
+
+### Input Validation
+
+Tool input contracts enforce:
+
+- Supported geographic area types.
+- Supported spatial layers.
+- Supported grouping and ranking criteria.
+- Positive distances and clustering parameters.
+- Bounded result limits.
+- Population years between 2017 and 2026.
+- Non-empty geographic names and identifiers.
+- Strict numeric input types.
+
+Invalid requests are rejected before analysis execution
+when they violate the declared input schema.
+
+### Residential Debris Exposure
+
+#### get_residential_debris_exposure
+
+Returns estimated debris quantities allocated to mapped
+OSM residential polygons.
+
+Inputs:
+
+| Parameter | Type | Default |
+|---|---|---|
+| osm_id | string or null | null |
+| rank_by | string | allocated_debris_tonnes |
+| limit | integer (1-100) | 10 |
+
+Supported ranking criteria:
+
+- allocated_debris_tonnes
+- debris_tonnes_per_km2
+
+Each result contains:
+
+- osm_id
+- name
+- residential_area_km2
+- allocated_debris_tonnes
+- debris_tonnes_per_km2
+- debris_cell_count
+- rank
+
+The response also includes source information, summary
+statistics, measurement units, and methodological limitations.
+
+Debris quantities are estimated using proportional spatial
+allocation. Unknown debris quantities are excluded, and
+overlapping residential polygons are handled to avoid
+double-counting.
+
+Results represent mapped residential polygons rather than
+complete administrative areas. They do not establish safe
+debris removal conditions.
+
+### Response Size Assessment
+
+Representative tool responses were measured using compact
+UTF-8 JSON serialization.
+
+| Tool | Approximate size (KB) |
+|---|---:|
+| health_check | 0.05 |
+| get_debris_statistics | 0.49 |
+| get_debris_by_area | 46.76 |
+| get_building_damage | 0.94 |
+| get_debris_clusters | 16.95 |
+| find_nearby_features | 23.26 |
+| get_road_damage | 1.54 |
+| get_residential_exposure | 3.02 |
+| get_residential_debris_exposure | 5.22 |
+| get_population_exposure | 6.47 |
+| get_priority_ranking | 5.42 |
+| resolve_location | 0.42 |
+| get_locality_population | 0.36 |
+| get_area_relationships | 4.83 |
+| get_area_geometry | 132.94 |
+| get_features_by_area | 190.63 |
+
+Response sizes depend on the selected area, layer,
+parameters, and result limits. These measurements are
+representative examples, not maximum response sizes.
+
+Complete MCP responses are preserved for downstream
+consumers. The future LLM integration layer should select
+relevant attributes, limit records, and avoid forwarding
+unnecessary geometry coordinates to the language model.
+
+### Testing
+
+Automated tests cover:
+
+- Spatial analysis wrappers.
+- Geographic resolution and filtering.
+- Residential debris exposure.
+- MCP protocol integration.
+- Input and output schema availability.
+- Numeric schema constraints.
+- Rejection of 29 invalid tool requests.
+- JSON-compatible response serialization.
+
+Validation results:
+
+| Test suite | Passed |
+|---|---:|
+| Spatial analysis wrappers | 80 |
+| Geographic tools | 38 |
+| MCP server integration | 5 |
+| MCP contracts | 2 |
+| Total MCP-specific tests | 125 |
+
+Full project regression:
+
+- 408 passed.
+- 1 skipped.
+- 2 deselected.
+- 0 failed.
+
+### Known Limitations
+
+- MCP SDK 2.3.0 may ignore unexpected input arguments.
+  Explicit argument-name validation is deferred to the
+  LLM tool execution layer.
+- LLM-specific response reduction is not yet implemented.
+- Output schemas validate individual fields and structures,
+  but do not enforce every cross-field consistency rule.
+- Two repository security tests were deselected locally
+  because of Windows symbolic-link permissions.
+
+### Dependencies
+
+- MCP: 2.3.0
+- Pydantic: 2.14.4
+
+Pydantic is explicitly declared in requirements.txt
+because the MCP implementation imports it directly.

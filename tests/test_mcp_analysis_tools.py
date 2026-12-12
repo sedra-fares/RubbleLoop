@@ -17,6 +17,21 @@ def test_get_debris_statistics(monkeypatch):
         "known_cells": 8,
         "missing_cells": 2,
         "total_known_debris_tonnes": 5000.0,
+        "layer": "unep_debris_gaza",
+        "crs": "EPSG:32636",
+        "zero_cells": 0,
+        "positive_cells": 8,
+        "partially_outside_boundary_cells": 0,
+        "mean_debris_tonnes": 625.0,
+        "median_debris_tonnes": 625.0,
+        "std_debris_tonnes": 0.0,
+        "min_debris_tonnes": 625.0,
+        "max_debris_tonnes": 625.0,
+        "percentiles": {
+            "25": 625.0,
+            "50": 625.0,
+            "75": 625.0,
+        },
     }
 
     def mock_analysis(repository_root):
@@ -29,7 +44,7 @@ def test_get_debris_statistics(monkeypatch):
         mock_analysis,
     )
 
-    result = analysis_tools.get_debris_statistics()
+    result = analysis_tools.get_debris_statistics().model_dump(mode="json")
 
     assert result == expected
 
@@ -72,13 +87,13 @@ def test_json_safe_preserves_valid_values():
 def mock_area_analysis(monkeypatch):
     result = {
         "debris_by_locality": [
-            {"locality_code": "001", "debris_tonnes": 100.0},
-            {"locality_code": "002", "debris_tonnes": 300.0},
-            {"locality_code": "003", "debris_tonnes": 200.0},
+            {'locality_code': '001', 'NAMEEN': 'Test area 001', 'debris_tonnes': 100.0, 'area_km2': 1.0, 'intersecting_debris_cells': 2, 'debris_intersection_area_m2': 10000.0, 'debris_tonnes_per_km2': 100.0},
+            {'locality_code': '002', 'NAMEEN': 'Test area 002', 'debris_tonnes': 300.0, 'area_km2': 1.0, 'intersecting_debris_cells': 2, 'debris_intersection_area_m2': 10000.0, 'debris_tonnes_per_km2': 300.0},
+            {'locality_code': '003', 'NAMEEN': 'Test area 003', 'debris_tonnes': 200.0, 'area_km2': 1.0, 'intersecting_debris_cells': 2, 'debris_intersection_area_m2': 10000.0, 'debris_tonnes_per_km2': 200.0},
         ],
         "debris_by_neighborhood": [
-            {"neighborhood_code": "101", "debris_tonnes": 50.0},
-            {"neighborhood_code": "102", "debris_tonnes": 80.0},
+            {'neighborhood_code': '101', 'Neighbourh': 'Test area 101', 'debris_tonnes': 50.0, 'area_km2': 1.0, 'intersecting_debris_cells': 2, 'debris_intersection_area_m2': 10000.0, 'debris_tonnes_per_km2': 50.0},
+            {'neighborhood_code': '102', 'Neighbourh': 'Test area 102', 'debris_tonnes': 80.0, 'area_km2': 1.0, 'intersecting_debris_cells': 2, 'debris_intersection_area_m2': 10000.0, 'debris_tonnes_per_km2': 80.0},
         ],
     }
 
@@ -92,7 +107,7 @@ def mock_area_analysis(monkeypatch):
 def test_debris_locality_ranking(mock_area_analysis):
     result = analysis_tools.get_debris_by_area(
         "locality", limit=2
-    )
+    ).model_dump(mode="json")
 
     assert result["total_available_areas"] == 3
     assert result["returned_areas"] == 2
@@ -103,7 +118,7 @@ def test_debris_locality_ranking(mock_area_analysis):
 def test_debris_specific_locality(mock_area_analysis):
     result = analysis_tools.get_debris_by_area(
         "locality", area_code="001"
-    )
+    ).model_dump(mode="json")
 
     assert result["returned_areas"] == 1
     assert result["results"][0]["debris_tonnes"] == 100.0
@@ -112,7 +127,7 @@ def test_debris_specific_locality(mock_area_analysis):
 def test_debris_neighborhood_ranking(mock_area_analysis):
     result = analysis_tools.get_debris_by_area(
         "neighborhood", limit=1
-    )
+    ).model_dump(mode="json")
 
     assert result["returned_areas"] == 1
     assert result["results"][0]["neighborhood_code"] == "102"
@@ -139,7 +154,7 @@ def test_debris_invalid_limit(limit):
 
 
 def test_debris_response_metadata(mock_area_analysis):
-    result = analysis_tools.get_debris_by_area("locality")
+    result = analysis_tools.get_debris_by_area("locality").model_dump(mode="json")
 
     assert result["unit"] == "metric tonnes"
     assert result["source"] == "UNEP July 2025"
@@ -153,24 +168,26 @@ def mock_building_analysis(monkeypatch):
     result = {
         "total_buildings": 100,
         "damage_class_distribution": [
-            {"damage_class": 1, "building_count": 60},
-            {"damage_class": 2, "building_count": 40},
+            {"damage_class": 1, "building_count": 60, "damage_label": "Destroyed", "percentage": 60.0},
+            {"damage_class": 2, "building_count": 40, "damage_label": "Severe damage", "percentage": 40.0},
         ],
         "governorate_distribution": [
-            {"category": "Gaza", "building_count": 100},
+            {"category": "Gaza", "building_count": 100, "percentage": 100.0},
         ],
         "municipality_distribution": [
-            {"category": "Jabalya", "building_count": 100},
+            {"category": "Jabalya", "building_count": 100, "percentage": 100.0},
         ],
         "damage_by_governorate": [
             {
                 "governorate": "Gaza",
                 "damage_class": 1,
+                "damage_label": "Destroyed",
                 "building_count": 60,
             },
             {
                 "governorate": "Gaza",
                 "damage_class": 2,
+                "damage_label": "Severe damage",
                 "building_count": 40,
             },
         ],
@@ -178,6 +195,7 @@ def mock_building_analysis(monkeypatch):
             {
                 "municipality": "Jabalya",
                 "damage_class": 1,
+                "damage_label": "Destroyed",
                 "building_count": 100,
             },
         ],
@@ -197,7 +215,7 @@ def mock_building_analysis(monkeypatch):
 def test_building_damage_distribution(
     mock_building_analysis, group_by
 ):
-    result = analysis_tools.get_building_damage(group_by)
+    result = analysis_tools.get_building_damage(group_by).model_dump(mode="json")
 
     assert result["selected_feature_count"] == 100
     assert result["group_by"] == group_by
@@ -209,7 +227,7 @@ def test_building_damage_distribution(
 def test_building_damage_area_filter(mock_building_analysis):
     result = analysis_tools.get_building_damage(
         "governorate", area_name="gaza"
-    )
+    ).model_dump(mode="json")
 
     assert result["selected_feature_count"] == 100
     assert len(result["results"]) == 2
@@ -251,14 +269,26 @@ def mock_clustering_analysis(monkeypatch):
                 {
                     "cluster_id": 1,
                     "total_known_debris_tonnes": 100.0,
+                    "cell_count": 5,
+                    "known_debris_cells": 5,
+                    "missing_debris_cells": 0,
+                    "mean_debris_tonnes": 20.0,
                 },
                 {
                     "cluster_id": 2,
                     "total_known_debris_tonnes": 500.0,
+                    "cell_count": 10,
+                    "known_debris_cells": 10,
+                    "missing_debris_cells": 0,
+                    "mean_debris_tonnes": 50.0,
                 },
                 {
                     "cluster_id": 3,
                     "total_known_debris_tonnes": 300.0,
+                    "cell_count": 10,
+                    "known_debris_cells": 10,
+                    "missing_debris_cells": 0,
+                    "mean_debris_tonnes": 30.0,
                 },
             ],
             "assignments": [],
@@ -272,7 +302,7 @@ def mock_clustering_analysis(monkeypatch):
 
 
 def test_debris_cluster_ranking(mock_clustering_analysis):
-    result = analysis_tools.get_debris_clusters(limit=2)
+    result = analysis_tools.get_debris_clusters(limit=2).model_dump(mode="json")
 
     assert result["cluster_count"] == 3
     assert result["returned_clusters"] == 2
@@ -286,7 +316,7 @@ def test_debris_cluster_ranking(mock_clustering_analysis):
 def test_debris_cluster_parameters(mock_clustering_analysis):
     result = analysis_tools.get_debris_clusters(
         eps=500.0, min_samples=10
-    )
+    ).model_dump(mode="json")
 
     assert result["eps"] == 500.0
     assert result["min_samples"] == 10
@@ -374,7 +404,7 @@ def test_nearby_features(mock_proximity_analysis):
         "critical_facility_points_gaza",
         distance_m=100,
         limit=1,
-    )
+    ).model_dump(mode="json")
 
     assert result["total_target_features"] == 3
     assert result["matched_features"] == 2
@@ -441,12 +471,17 @@ def test_road_damage_wrapper(monkeypatch):
             "total_nearby_buildings": 25,
             "by_road_type": [],
             "by_damage_code": [
-                {"road_damage_code": float("nan")}
+                {
+                    "road_damage_code": float("nan"),
+                    "road_count": 10,
+                    "total_length_m": 500.0,
+                    "nearby_buildings": 25,
+                }
             ],
         },
     )
 
-    result = analysis_tools.get_road_damage(100)
+    result = analysis_tools.get_road_damage(100).model_dump(mode="json")
 
     assert result["total_road_segments"] == 10
     assert result["total_road_length_m"] == 500.0
@@ -483,32 +518,65 @@ def test_json_safe_crs(crs):
 def mock_residential_analyses(monkeypatch):
     residential = {
         "total_residential_areas": 2,
+        "residential_layer": "residential_areas_gaza",
+        "buildings_layer": "unosat_buildings_gaza",
+        "total_residential_area_km2": 2.0,
+        "total_unosat_damage_sites": 100,
+        "exposed_damage_sites": 70,
+        "residential_areas_with_exposure": 2,
+        "damage_class_distribution": [
+            {
+                "damage_class": "Destroyed",
+                "count": 70,
+                "percentage": 100.0,
+            }
+        ],
         "exposure_by_residential_area": [
             {
                 "osm_id": "101",
                 "name": "",
                 "exposed_site_count": 20,
+                "area_km2": 1.0,
             },
             {
                 "osm_id": "102",
                 "name": "",
                 "exposed_site_count": 50,
+                "area_km2": 1.0,
             },
         ],
     }
 
     population = {
         "total_residential_zones": 2,
+        "layer": "residential_areas_gaza",
+        "zonal_method": "pixel_center",
+        "sensitivity_method": "all_touched",
+        "all_touched_total_estimated_population": 1800.0,
         "population_raster_crs": RasterioCRS.from_epsg(4326),
         "total_estimated_population": 1500.0,
         "population_by_residential_area": [
             {
                 "osm_id": "101",
                 "estimated_population": 1000.0,
+                "name": None,
+                "fclass": "residential",
+                "valid_pixel_count": 10,
+                "zero_population_pixel_count": 0,
+                "nodata_pixel_count": 0,
+                "all_touched_estimated_population": 1200.0,
+                "all_touched_valid_pixel_count": 12,
             },
             {
                 "osm_id": "102",
                 "estimated_population": 500.0,
+                "name": None,
+                "fclass": "residential",
+                "valid_pixel_count": 10,
+                "zero_population_pixel_count": 0,
+                "nodata_pixel_count": 0,
+                "all_touched_estimated_population": 600.0,
+                "all_touched_valid_pixel_count": 12,
             },
         ],
     }
@@ -521,7 +589,13 @@ def mock_residential_analyses(monkeypatch):
     }
 
     priority = {
-        "summary": {"total_residential_areas": 2},
+        "summary": {
+            "total_residential_areas": 2,
+            "weights": weights,
+            "score_scale": {"minimum": 0, "maximum": 100},
+            "ranking_order": "descending",
+            "average_priority_score": 65.0,
+        },
         "weights": weights,
         "priority_by_residential_area": [
             {
@@ -578,7 +652,7 @@ def test_residential_tool_ranking(
     mock_residential_analyses, tool_name, expected_id
 ):
     tool = getattr(analysis_tools, tool_name)
-    result = tool(limit=1)
+    result = tool(limit=1).model_dump(mode="json")
 
     assert result["returned_areas"] == 1
     assert result["results"][0]["osm_id"] == expected_id
@@ -599,7 +673,7 @@ def test_residential_tool_area_filter(
     mock_residential_analyses, tool_name
 ):
     tool = getattr(analysis_tools, tool_name)
-    result = tool(osm_id="101")
+    result = tool(osm_id="101").model_dump(mode="json")
 
     assert result["returned_areas"] == 1
     assert result["results"][0]["osm_id"] == "101"
@@ -641,7 +715,7 @@ def test_residential_tool_invalid_limit(tool_name, limit):
 
 
 def test_priority_weights(mock_residential_analyses):
-    result = analysis_tools.get_priority_ranking()
+    result = analysis_tools.get_priority_ranking().model_dump(mode="json")
 
     assert sum(result["weights"].values()) == 100
     assert result["weights"]["building_damage"] == 40
@@ -653,9 +727,137 @@ def test_priority_weights(mock_residential_analyses):
 
 
 def test_population_crs_metadata(mock_residential_analyses):
-    result = analysis_tools.get_population_exposure()
+    result = analysis_tools.get_population_exposure().model_dump(mode="json")
 
     assert result["summary"]["population_raster_crs"] == "EPSG:4326"
     assert result["summary"]["total_estimated_population"] == 1500.0
     assert result["unit"] == "estimated people"
 
+
+@pytest.fixture
+def mock_residential_debris_analysis(monkeypatch):
+    data = gpd.GeoDataFrame(
+        {
+            "osm_id": ["101", "102", "103"],
+            "name": ["Area A", "Area B", None],
+            "residential_area_km2": [2.0, 0.5, 1.0],
+            "allocated_debris_tonnes": [200.0, 150.0, 0.0],
+            "debris_tonnes_per_km2": [100.0, 300.0, 0.0],
+            "debris_cell_count": [5, 3, 0],
+        },
+        geometry=[
+            Point(0, 0),
+            Point(100, 100),
+            Point(200, 200),
+        ],
+        crs="EPSG:32636",
+    )
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_residential_debris_exposure",
+        lambda root: data.copy(),
+    )
+
+
+@pytest.mark.parametrize(
+    "rank_by, expected_ids",
+    [
+        ("allocated_debris_tonnes", ["101", "102", "103"]),
+        ("debris_tonnes_per_km2", ["102", "101", "103"]),
+    ],
+)
+def test_residential_debris_ranking(
+    mock_residential_debris_analysis,
+    rank_by,
+    expected_ids,
+):
+    result = analysis_tools.get_residential_debris_exposure(
+        rank_by=rank_by
+    ).model_dump(mode="json")
+
+    assert [
+        row["osm_id"] for row in result["results"]
+    ] == expected_ids
+
+    assert [
+        row["rank"] for row in result["results"]
+    ] == [1, 2, 3]
+
+    assert result["rank_by"] == rank_by
+
+
+def test_residential_debris_limit(
+    mock_residential_debris_analysis,
+):
+    result = analysis_tools.get_residential_debris_exposure(
+        limit=1
+    ).model_dump(mode="json")
+
+    assert result["returned_areas"] == 1
+    assert result["summary"]["total_residential_areas"] == 3
+    assert result["results"][0]["osm_id"] == "101"
+
+
+def test_residential_debris_area_filter(
+    mock_residential_debris_analysis,
+):
+    result = analysis_tools.get_residential_debris_exposure(
+        osm_id="102"
+    ).model_dump(mode="json")
+
+    assert result["returned_areas"] == 1
+    assert result["results"][0]["osm_id"] == "102"
+    assert result["results"][0]["rank"] == 2
+    assert result["results"][0]["allocated_debris_tonnes"] == 150.0
+
+
+def test_residential_debris_metadata(
+    mock_residential_debris_analysis,
+):
+    result = analysis_tools.get_residential_debris_exposure(
+    ).model_dump(mode="json")
+
+    assert result["summary"]["total_allocated_debris_tonnes"] == 350.0
+    assert result["units"]["allocated_debris_tonnes"] == "metric tonnes"
+    assert result["limitations"]
+
+    for row in result["results"]:
+        assert "geometry" not in row
+
+    json.dumps(result, allow_nan=False)
+
+
+def test_residential_debris_missing_name(
+    mock_residential_debris_analysis,
+):
+    result = analysis_tools.get_residential_debris_exposure(
+        osm_id="103"
+    ).model_dump(mode="json")
+
+    assert result["results"][0]["name"] is None
+    assert result["results"][0]["allocated_debris_tonnes"] == 0.0
+
+
+def test_residential_debris_unknown_area(
+    mock_residential_debris_analysis,
+):
+    with pytest.raises(ValueError, match="Unknown residential area"):
+        analysis_tools.get_residential_debris_exposure(
+            osm_id="999"
+        )
+
+
+@pytest.mark.parametrize("limit", [0, -1, 101, True, 1.5])
+def test_residential_debris_invalid_limit(limit):
+    with pytest.raises(ValueError, match="limit must be"):
+        analysis_tools.get_residential_debris_exposure(
+            limit=limit
+        )
+
+
+def test_residential_debris_invalid_ranking():
+    with pytest.raises(ValueError, match="Invalid ranking criterion"):
+        analysis_tools.get_residential_debris_exposure(
+            rank_by="invalid"
+        )
