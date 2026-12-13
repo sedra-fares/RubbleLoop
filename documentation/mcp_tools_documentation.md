@@ -631,3 +631,270 @@ Full project regression:
 
 Pydantic is explicitly declared in requirements.txt
 because the MCP implementation imports it directly.
+
+## MCP-005 — Extended Spatial Analysis Integration
+
+### Current MCP Server Scope
+
+The RubbleLoop MCP server now exposes 19 tools:
+
+- 1 health-check tool.
+- 13 spatial analysis tools.
+- 5 geographic integration tools.
+
+All 19 tools expose input and output JSON schemas.
+
+This section supersedes earlier tool counts, validation results, and pending geographic integration statements in this document.
+
+### Registered Tools
+
+| Tool | Category |
+|---|---|
+| health_check | Health check |
+| get_debris_statistics | Spatial analysis |
+| get_debris_by_area | Spatial analysis |
+| get_building_damage | Spatial analysis |
+| get_debris_clusters | Spatial analysis |
+| get_cluster_facility_proximity | Spatial analysis |
+| find_nearby_features | Spatial analysis |
+| get_road_damage | Spatial analysis |
+| get_residential_exposure | Spatial analysis |
+| get_residential_debris_exposure | Spatial analysis |
+| get_population_exposure | Spatial analysis |
+| get_population_near_debris | Spatial analysis |
+| get_priority_ranking | Spatial analysis |
+| get_locality_priority_comparison | Spatial analysis |
+| resolve_location | Geographic integration |
+| get_locality_population | Geographic integration |
+| get_area_relationships | Geographic integration |
+| get_area_geometry | Geographic integration |
+| get_features_by_area | Geographic integration |
+
+### Population Near Debris — SA-011
+
+#### get_population_near_debris
+
+Estimates population within a specified distance of cells containing positive known debris quantities.
+
+**Inputs**
+
+| Parameter | Type | Default |
+|---|---|---|
+| distance_m | Positive finite float | 100.0 |
+
+**Outputs**
+
+- Buffer distance in metres.
+- Number of selected debris cells.
+- Buffered area in square kilometres.
+- Estimated population.
+- Valid, zero-population and NoData pixel counts.
+- All-touched sensitivity estimates.
+- Source information and methodological limitations.
+
+**Sources:** UNEP July 2025 and WorldPop 2025.
+
+**Method:** Metric buffering, spatial union and raster zonal statistics using pixel-center inclusion.
+
+Overlapping buffers are dissolved to avoid counting the same raster pixels repeatedly.
+
+**Real-data validation at 100 metres**
+
+| Metric | Result |
+|---|---:|
+| Positive known debris cells | 5,542 |
+| Buffered area | 337.52 km² |
+| Estimated population | 2,277,241.98 |
+| All-touched population estimate | 2,283,604.88 |
+| Valid pixels | 41,584 |
+| NoData pixels | 4,539 |
+
+**Limitations**
+
+- Population values are modeled estimates.
+- Unknown debris quantities are excluded.
+- Buffered geometry is not explicitly clipped to the Gaza boundary.
+- Population proximity does not establish actual exposure, displacement, injury or safety conditions.
+
+### Debris Clusters and Critical Facilities — SA-013
+
+#### get_cluster_facility_proximity
+
+Identifies critical facility points near spatial debris clusters.
+
+**Inputs**
+
+| Parameter | Type | Default |
+|---|---|---|
+| distance_m | Positive finite float | 1000.0 |
+| eps | Positive finite float | 250.0 |
+| min_samples | Integer, minimum 1 | 5 |
+| cluster_id | Non-negative integer or null | null |
+| limit | Integer, 1–100 | 10 |
+| facility_limit | Integer, 1–100 | 10 |
+
+**Outputs**
+
+- DBSCAN parameters.
+- Cluster and facility summary.
+- Total cluster-facility matches.
+- Cluster identifiers.
+- Debris cell counts.
+- Nearby facility counts.
+- Nearest facility and distance.
+- Nearby facility records.
+- Truncation indicators.
+- Methodological limitations.
+
+Clusters are ranked by nearby facility count unless a specific cluster identifier is requested.
+
+Facility records are ordered by distance. Result limits do not change the underlying analysis totals.
+
+**Real-data validation using default analysis parameters**
+
+| Metric | Result |
+|---|---:|
+| Total clusters | 443 |
+| Critical facility points | 585 |
+| Clusters with nearby facilities | 209 |
+| Clusters without nearby facilities | 234 |
+| Cluster-facility matches | 5,440 |
+
+**Limitations**
+
+- DBSCAN clustering uses cell centroid proximity rather than debris quantity.
+- Cells with unknown or zero quantities may participate.
+- Noise cells are excluded.
+- A facility may appear in multiple clusters.
+- The nearest facility may be outside the requested distance threshold.
+- Cluster identifiers depend on the dataset and clustering parameters.
+- Facility proximity does not establish damage, operational status or accessibility.
+
+### Locality Priority Comparison — SA-012
+
+#### get_locality_priority_comparison
+
+Compares relative priority scores across localities using mapped residential polygons.
+
+**Inputs**
+
+| Parameter | Type | Default |
+|---|---|---|
+| locality_code | String or null | null |
+| population_year | Integer, 2017–2026 | 2026 |
+| include_unscored | Boolean | false |
+| limit | Integer, 1–33 | 10 |
+
+**Outputs**
+
+- Locality identifiers and names.
+- Governorate identifiers.
+- Residential polygon counts.
+- Mean and maximum priority scores.
+- Highest residential priority rank.
+- Mean neighborhood overlap percentage.
+- PCBS population and data provenance.
+- Priority-data availability indicator.
+- Mapping coverage summary.
+- Model weights and methodological limitations.
+
+Residential polygons are assigned to neighborhoods using their largest positive spatial overlap. Neighborhoods are linked to localities using dominant spatial intersection relationships.
+
+Localities without mapped residential priority data retain null scores rather than receiving zero scores.
+
+An explicit locality code can retrieve an unscored locality regardless of the include_unscored setting.
+
+**Priority weights**
+
+| Criterion | Weight |
+|---|---:|
+| Building damage | 40% |
+| Debris quantity | 30% |
+| Population exposure | 20% |
+| Critical facility proximity | 10% |
+
+**Real-data validation**
+
+| Metric | Result |
+|---|---:|
+| Total localities | 33 |
+| Mapped residential polygons | 22 |
+| Unmapped residential polygons | 0 |
+| Localities with priority data | 7 |
+| Localities without priority data | 26 |
+| Localities with population records for 2026 | 33 |
+
+**Example ranked results**
+
+| Locality | Mean priority score |
+|---|---:|
+| Beit Lahiya | 60.48 |
+| Jabalya | 53.60 |
+| Khan Yunis | 39.56 |
+
+**Limitations**
+
+- Locality scores summarize mapped residential polygons rather than complete locality territories.
+- Missing priority scores do not indicate low priority.
+- Spatial relationships do not establish official administrative membership.
+- The highest residential priority rank is not a locality rank.
+- PCBS population provides contextual information and does not recalculate priority scores.
+- The population criterion continues to use WorldPop 2025.
+- PCBS projections are not observed post-displacement population counts.
+- Priority scores are relative planning indicators and do not establish safe debris removal conditions.
+
+### Spatial Analysis Integration Corrections
+
+The locality priority comparison implementation was updated to:
+
+- Use the shared spatial and supplementary data loaders.
+- Access supplementary datasets from their approved output directory.
+- Preserve population records for localities without residential priority scores.
+- Preserve population data provenance.
+- Exclude boundary-only intersections from residential mapping.
+- Apply deterministic neighborhood selection when overlaps are equal.
+- Report mapped and unmapped residential polygon counts.
+
+The existing priority scoring weights and criterion calculations remain unchanged.
+
+### Updated Validation Results
+
+| Validation | Result |
+|---|---|
+| Registered tools | 19/19 |
+| Input schemas | 19/19 |
+| Output schemas | 19/19 |
+| Invalid MCP requests | 64 rejected |
+| Analysis wrapper tests | 147 passed |
+| Geographic tool tests | 38 passed |
+| MCP server tests | 5 passed |
+| MCP contract tests | 2 passed |
+| Total MCP tests | 192 passed |
+| MCP test runtime | 52.18 seconds |
+| Locality priority analysis tests | 11 passed |
+
+**Full project regression**
+
+- 510 passed.
+- 1 skipped.
+- 2 deselected.
+- 0 failed.
+- Runtime: 70.09 seconds.
+
+Two symbolic-link security tests were deselected because of local Windows permission restrictions.
+
+### Remaining Integration Work
+
+The MCP implementation is complete for the current project scope.
+
+The following capabilities remain pending:
+
+- LLM provider and model integration.
+- Natural-language query understanding.
+- Automatic tool selection and execution.
+- Explicit validation of unexpected tool arguments.
+- LLM-specific response reduction.
+- Grounded natural-language explanations.
+- Analysis result caching.
+- Assistant interface for backend API integration.
+- End-to-end conversational workflow testing.

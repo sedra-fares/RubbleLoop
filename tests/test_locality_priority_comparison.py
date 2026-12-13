@@ -63,13 +63,15 @@ def sample_intersections():
         }
     )
 
-
 def sample_population():
     return pd.DataFrame(
         {
             "locality_code": ["l1", "l2", "l3"],
             "year": [2026, 2026, 2026],
             "population": [1000, 2000, 3000],
+            "data_type": [
+                "pre_2023_population_projection"
+            ] * 3,
         }
     )
 
@@ -92,45 +94,41 @@ def sample_priority_scores():
 
 
 def mock_data(monkeypatch):
-    residential = sample_residential()
-    neighborhoods = sample_neighborhoods()
-    localities = sample_localities()
-
-    def mock_read_file(path, layer=None, **kwargs):
-        if layer == "residential_areas_gaza":
-            return residential.copy()
-
-        if layer == "gaza_neighborhoods":
-            return neighborhoods.copy()
-
-        if layer == "gaza_localities":
-            return localities.copy()
-
-        raise ValueError(f"Unexpected layer: {layer}")
-
-    def mock_read_csv(path, **kwargs):
-        path = str(path)
-
-        if "neighborhood_locality_intersections.csv" in path:
-            return sample_intersections()
-
-        if "pcbs_population_by_locality.csv" in path:
-            return sample_population()
-
-        raise ValueError(f"Unexpected CSV: {path}")
+    from rubbleloop.analysis import locality_priority_comparison as module
 
     monkeypatch.setattr(
-        "rubbleloop.analysis.locality_priority_comparison.gpd.read_file",
-        mock_read_file,
+        module,
+        "load_vector_layer",
+        lambda repository_root, layer_name: sample_residential(),
     )
 
     monkeypatch.setattr(
-        "rubbleloop.analysis.locality_priority_comparison.pd.read_csv",
-        mock_read_csv,
+        module,
+        "load_neighborhoods",
+        lambda repository_root: sample_neighborhoods(),
     )
 
     monkeypatch.setattr(
-        "rubbleloop.analysis.locality_priority_comparison.analyze_priority_scoring",
+        module,
+        "load_localities",
+        lambda repository_root: sample_localities(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_neighborhood_locality_relationships",
+        lambda repository_root: sample_intersections(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_pcbs_population",
+        lambda repository_root, year=None: sample_population(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "analyze_priority_scoring",
         lambda repository_root: sample_priority_scores(),
     )
 
@@ -232,3 +230,186 @@ def test_mapping_method_is_largest_area_overlap(monkeypatch):
     result = analyze_locality_priority_comparison(".")
 
     assert result["summary"]["mapping_method"] == "Largest Area Overlap"
+
+
+def mock_data(monkeypatch):
+    from rubbleloop.analysis import locality_priority_comparison as module
+
+    monkeypatch.setattr(
+        module,
+        "load_vector_layer",
+        lambda repository_root, layer_name: sample_residential(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_neighborhoods",
+        lambda repository_root: sample_neighborhoods(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_localities",
+        lambda repository_root: sample_localities(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_neighborhood_locality_relationships",
+        lambda repository_root: sample_intersections(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "load_pcbs_population",
+        lambda repository_root, year=None: sample_population(),
+    )
+
+    monkeypatch.setattr(
+        module,
+        "analyze_priority_scoring",
+        lambda repository_root: sample_priority_scores(),
+    )
+
+
+def test_population_without_residential_coverage(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    locality_c = next(
+        row for row in result["locality_priority_comparison"]
+        if row["locality_code"] == "l3"
+    )
+
+    assert locality_c["population"] == 3000
+    assert locality_c["residential_area_count"] == 0
+    assert pd.isna(locality_c["mean_priority_score"])
+    assert pd.isna(locality_c["max_priority_score"])
+    assert pd.isna(locality_c["highest_priority_rank"])
+
+
+def test_population_data_type_is_preserved(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    for row in result["locality_priority_comparison"]:
+        assert row["data_type"] == "pre_2023_population_projection"
+
+
+def test_mapping_coverage_summary(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    summary = result["summary"]
+
+    assert summary["total_residential_areas"] == 2
+    assert summary["mapped_residential_areas"] == 2
+    assert summary["unmapped_residential_areas"] == 0
+
+
+def test_boundary_only_intersection_is_not_mapped(monkeypatch):
+    from rubbleloop.analysis import locality_priority_comparison as module
+
+    mock_data(monkeypatch)
+
+    neighborhoods = sample_neighborhoods()
+
+    neighborhoods.loc[1, "geometry"] = box(30, 20, 40, 30)
+
+    monkeypatch.setattr(
+        module,
+        "load_neighborhoods",
+        lambda repository_root: neighborhoods.copy(),
+    )
+
+    result = analyze_locality_priority_comparison(".")
+
+    summary = result["summary"]
+
+    assert summary["total_residential_areas"] == 2
+    assert summary["mapped_residential_areas"] == 1
+    assert summary["unmapped_residential_areas"] == 1
+
+    locality_b = next(
+        row for row in result["locality_priority_comparison"]
+        if row["locality_code"] == "l2"
+    )
+
+    assert locality_b["residential_area_count"] == 0
+    assert pd.isna(locality_b["mean_priority_score"])
+    assert locality_b["population"] == 2000
+
+
+
+def test_population_without_residential_coverage(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    locality_c = next(
+        row for row in result["locality_priority_comparison"]
+        if row["locality_code"] == "l3"
+    )
+
+    assert locality_c["population"] == 3000
+    assert locality_c["residential_area_count"] == 0
+    assert pd.isna(locality_c["mean_priority_score"])
+    assert pd.isna(locality_c["max_priority_score"])
+    assert pd.isna(locality_c["highest_priority_rank"])
+
+
+def test_population_data_type_is_preserved(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    for row in result["locality_priority_comparison"]:
+        assert row["data_type"] == "pre_2023_population_projection"
+
+
+def test_mapping_coverage_summary(monkeypatch):
+    mock_data(monkeypatch)
+
+    result = analyze_locality_priority_comparison(".")
+
+    summary = result["summary"]
+
+    assert summary["total_residential_areas"] == 2
+    assert summary["mapped_residential_areas"] == 2
+    assert summary["unmapped_residential_areas"] == 0
+
+
+def test_boundary_only_intersection_is_not_mapped(monkeypatch):
+    from rubbleloop.analysis import locality_priority_comparison as module
+
+    mock_data(monkeypatch)
+
+    neighborhoods = sample_neighborhoods()
+
+    neighborhoods.loc[1, "geometry"] = box(30, 20, 40, 30)
+
+    monkeypatch.setattr(
+        module,
+        "load_neighborhoods",
+        lambda repository_root: neighborhoods.copy(),
+    )
+
+    result = analyze_locality_priority_comparison(".")
+
+    summary = result["summary"]
+
+    assert summary["total_residential_areas"] == 2
+    assert summary["mapped_residential_areas"] == 1
+    assert summary["unmapped_residential_areas"] == 1
+
+    locality_b = next(
+        row for row in result["locality_priority_comparison"]
+        if row["locality_code"] == "l2"
+    )
+
+    assert locality_b["residential_area_count"] == 0
+    assert pd.isna(locality_b["mean_priority_score"])
+    assert locality_b["population"] == 2000

@@ -545,3 +545,41 @@ class ClusterFacilityProximityOutput(ToolOutput):
     returned_clusters: int = Field(ge=0)
     results: list[ClusterFacilityResult]
     limitations: list[str]
+
+
+class LocalityPrioritySummary(ToolOutput):
+    total_localities: int = Field(ge=0)
+    localities_with_residential_areas: int = Field(ge=0)
+    total_residential_areas: int = Field(ge=0)
+    mapped_residential_areas: int = Field(ge=0)
+    unmapped_residential_areas: int = Field(ge=0)
+    population_year: int = Field(ge=2017, le=2026)
+    mapping_method: Literal["Largest Area Overlap"]
+
+
+class LocalityPriorityRecord(ToolOutput):
+    locality_code: str
+    name_en: str | None
+    name_ar: str | None
+    governorate_code: str
+    residential_area_count: int = Field(ge=0)
+    mean_priority_score: float | None = Field(ge=0, le=100)
+    max_priority_score: float | None = Field(ge=0, le=100)
+    highest_priority_rank: int | None = Field(ge=1)
+    mean_overlap_pct: float | None = Field(ge=0, le=100)
+    population: int | None = Field(ge=0)
+    data_type: str | None
+    has_priority_data: bool
+
+
+class LocalityPriorityComparisonOutput(ToolOutput):
+    source: str
+    locality_code: str | None
+    population_year: int = Field(ge=2017, le=2026)
+    include_unscored: bool
+    summary: LocalityPrioritySummary
+    weights: dict[str, float]
+    score_scale: Literal["0-100"]
+    returned_localities: int = Field(ge=0)
+    results: list[LocalityPriorityRecord]
+    limitations: list[str]

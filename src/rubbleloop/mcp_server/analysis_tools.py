@@ -3,6 +3,16 @@
 from rubbleloop.analysis.buffer_proximity import (
     find_features_within_distance,
 )
+from rubbleloop.analysis.locality_priority_comparison import (
+    analyze_locality_priority_comparison,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    LocalityPriorityComparisonOutput,
+)
+from rubbleloop.analysis.priority_scoring import (
+    WEIGHTS as PRIORITY_WEIGHTS,
+)
 from rubbleloop.mcp_server.schemas import (
     BuildingDamageOutput,
     RoadDamageOutput,
@@ -963,6 +973,167 @@ def get_cluster_facility_proximity(
                 "Facility names and classifications may be missing.",
                 "Returned records may be truncated while summary counts cover the full analysis.",
                 "Proximity does not establish facility damage, operational status, or safe removal conditions.",
+            ],
+        })
+    )
+
+
+def get_locality_priority_comparison(
+    locality_code: Annotated[
+        str,
+        Field(min_length=1, pattern=r"\S"),
+    ] | None = None,
+    population_year: Annotated[
+        int,
+        Field(ge=2017, le=2026, strict=True),
+    ] = 2026,
+    include_unscored: Annotated[
+        bool,
+        Field(strict=True),
+    ] = False,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=33, strict=True),
+    ] = 10,
+) -> LocalityPriorityComparisonOutput:
+    """
+    Compare residential-area priority scores across Gaza localities.
+
+    Localities are ranked by mean priority score of their mapped
+    residential areas, not by comprehensive locality-wide need.
+
+    Provide locality_code to inspect a specific locality,
+    including localities without priority data.
+
+    Population year selects PCBS contextual population statistics
+    and does not change the underlying priority scores.
+
+    Missing priority scores are returned as null.
+    """
+
+    if locality_code is not None and (
+        not isinstance(locality_code, str)
+        or not locality_code.strip()
+    ):
+        raise ValueError(
+            "locality_code must be a non-empty string."
+        )
+
+    if (
+        type(population_year) is not int
+        or not 2017 <= population_year <= 2026
+    ):
+        raise ValueError(
+            "population_year must be an integer between 2017 and 2026."
+        )
+
+    if type(include_unscored) is not bool:
+        raise ValueError(
+            "include_unscored must be a boolean."
+        )
+
+    if type(limit) is not int or not 1 <= limit <= 33:
+        raise ValueError(
+            "limit must be an integer between 1 and 33."
+        )
+
+    analysis = analyze_locality_priority_comparison(
+        repository_root=PROJECT_ROOT,
+        population_year=population_year,
+    )
+
+    rows = _json_safe(
+        analysis["locality_priority_comparison"]
+    )
+
+    results = []
+
+    for row in rows:
+        overlap = row["mean_overlap_pct"]
+
+        # Correct negligible floating-point overshoot only.
+        if (
+            overlap is not None
+            and 100 < overlap <= 100.000001
+        ):
+            overlap = 100.0
+
+        results.append({
+            "locality_code": str(row["locality_code"]),
+            "name_en": row["NAMEEN"],
+            "name_ar": row["NAMEAR"],
+            "governorate_code": str(row["governorate_code"]),
+            "residential_area_count": row["residential_area_count"],
+            "mean_priority_score": row["mean_priority_score"],
+            "max_priority_score": row["max_priority_score"],
+            "highest_priority_rank": row["highest_priority_rank"],
+            "mean_overlap_pct": overlap,
+            "population": row["population"],
+            "data_type": row["data_type"],
+            "has_priority_data": (
+                row["mean_priority_score"] is not None
+            ),
+        })
+
+    if locality_code is not None:
+        selected = [
+            row for row in results
+            if row["locality_code"] == locality_code
+        ]
+
+        if not selected:
+            raise ValueError(
+                f"Locality {locality_code} was not found."
+            )
+
+    else:
+        selected = [
+            row for row in results
+            if include_unscored or row["has_priority_data"]
+        ]
+
+        selected = sorted(
+            selected,
+            key=lambda row: (
+                not row["has_priority_data"],
+                -(
+                    row["mean_priority_score"]
+                    if row["mean_priority_score"] is not None
+                    else 0.0
+                ),
+                row["locality_code"],
+            ),
+        )[:limit]
+
+    return LocalityPriorityComparisonOutput.model_validate(
+        _json_safe({
+            "source": (
+                "UNOSAT building damage, UNEP debris, "
+                "OSM residential areas and critical facilities, "
+                "WorldPop 2025, PCBS population and "
+                "supplementary geographic boundaries"
+            ),
+            "locality_code": locality_code,
+            "population_year": population_year,
+            "include_unscored": include_unscored,
+            "summary": analysis["summary"],
+            "weights": PRIORITY_WEIGHTS.copy(),
+            "score_scale": "0-100",
+            "returned_localities": len(selected),
+            "results": selected,
+            "limitations": [
+                "Priority scores cover mapped OSM residential areas only.",
+                "Locality scores are arithmetic means of mapped residential-area priority scores.",
+                "Localities without priority data must not be interpreted as having zero or low priority.",
+                "Residential areas are assigned to the neighborhood with the largest positive spatial overlap.",
+                "Neighborhoods are mapped to their dominant locality using spatial intersection relationships.",
+                "The mapping does not establish official administrative membership.",
+                "Highest priority rank refers to the best-ranked residential area within the locality, not the locality's own rank.",
+                "PCBS population is contextual information and is not used to recalculate priority scores.",
+                "PCBS pre-2023 projections do not represent verified current population or displacement.",
+                "The underlying population exposure criterion uses WorldPop 2025.",
+                "Priority scores are relative to the analyzed residential areas and selected criterion weights.",
+                "Priority scores do not establish safe debris removal conditions or comprehensive reconstruction needs.",
             ],
         })
     )

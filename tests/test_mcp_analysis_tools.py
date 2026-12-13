@@ -1260,3 +1260,170 @@ def test_cluster_facility_invalid_arguments(
         tools.get_cluster_facility_proximity(**kwargs)
 
     assert calls == []
+
+
+@pytest.fixture
+def locality_priority_mock(monkeypatch):
+    from rubbleloop.mcp_server import analysis_tools
+
+    def mock_analysis(repository_root, population_year):
+        rows = []
+
+        for code, name, count, score, population in [
+            ("l1", "Locality A", 2, 80.0, 1000),
+            ("l2", "Locality B", 1, 60.0, 2000),
+            ("l3", "Locality C", 0, None, 3000),
+        ]:
+            rows.append({
+                "locality_code": code,
+                "NAMEEN": name,
+                "NAMEAR": None,
+                "governorate_code": "g1",
+                "residential_area_count": count,
+                "mean_priority_score": score,
+                "max_priority_score": score,
+                "highest_priority_rank": (
+                    1 if code == "l1"
+                    else 3 if code == "l2"
+                    else None
+                ),
+                "mean_overlap_pct": (
+                    100.00000000001 if count else None
+                ),
+                "population": population,
+                "data_type": "pre_2023_population_projection",
+            })
+
+        return {
+            "summary": {
+                "total_localities": 3,
+                "localities_with_residential_areas": 2,
+                "total_residential_areas": 3,
+                "mapped_residential_areas": 3,
+                "unmapped_residential_areas": 0,
+                "population_year": population_year,
+                "mapping_method": "Largest Area Overlap",
+            },
+            "locality_priority_comparison": rows,
+        }
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_locality_priority_comparison",
+        mock_analysis,
+    )
+
+    return analysis_tools.get_locality_priority_comparison
+
+
+def test_locality_priority_ranking(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.returned_localities == 2
+    assert result.results[0].locality_code == "l1"
+    assert result.results[1].locality_code == "l2"
+
+
+def test_locality_priority_limit(locality_priority_mock):
+    result = locality_priority_mock(limit=1)
+
+    assert result.returned_localities == 1
+    assert result.results[0].locality_code == "l1"
+
+
+def test_locality_priority_include_unscored(locality_priority_mock):
+    result = locality_priority_mock(include_unscored=True)
+
+    assert result.returned_localities == 3
+    assert result.results[-1].locality_code == "l3"
+    assert result.results[-1].has_priority_data is False
+
+
+def test_locality_priority_specific_locality(locality_priority_mock):
+    result = locality_priority_mock(locality_code="l2")
+
+    assert result.returned_localities == 1
+    assert result.results[0].mean_priority_score == 60.0
+
+
+def test_locality_priority_unscored_locality(locality_priority_mock):
+    result = locality_priority_mock(locality_code="l3")
+
+    row = result.results[0]
+
+    assert row.has_priority_data is False
+    assert row.mean_priority_score is None
+    assert row.max_priority_score is None
+    assert row.highest_priority_rank is None
+    assert row.population == 3000
+
+
+def test_locality_priority_population_year(locality_priority_mock):
+    result = locality_priority_mock(population_year=2025)
+
+    assert result.population_year == 2025
+    assert result.summary.population_year == 2025
+
+
+def test_locality_priority_weights(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.weights == {
+        "building_damage": 40,
+        "debris": 30,
+        "population_exposure": 20,
+        "critical_facilities_proximity": 10,
+    }
+
+
+def test_locality_priority_overlap_precision(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.results[0].mean_overlap_pct == 100.0
+
+
+def test_locality_priority_strict_json(locality_priority_mock):
+    import json
+
+    result = locality_priority_mock(include_unscored=True)
+
+    payload = result.model_dump(mode="json")
+
+    json.dumps(payload, allow_nan=False)
+
+    assert payload["results"][-1]["mean_priority_score"] is None
+
+
+def test_locality_priority_unknown_code(locality_priority_mock):
+    with pytest.raises(ValueError, match="was not found"):
+        locality_priority_mock(locality_code="unknown")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"locality_code": ""},
+        {"locality_code": "   "},
+        {"locality_code": 123},
+        {"population_year": 2016},
+        {"population_year": 2027},
+        {"population_year": True},
+        {"population_year": "2026"},
+        {"population_year": 2026.0},
+        {"include_unscored": "true"},
+        {"include_unscored": 1},
+        {"include_unscored": None},
+        {"limit": 0},
+        {"limit": 34},
+        {"limit": -1},
+        {"limit": True},
+        {"limit": 2.5},
+        {"limit": "10"},
+    ],
+)
+def test_locality_priority_invalid_arguments(
+    locality_priority_mock,
+    arguments,
+):
+    with pytest.raises(ValueError):
+        locality_priority_mock(**arguments)
