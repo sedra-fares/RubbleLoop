@@ -449,6 +449,10 @@ These tests verify the tested code behavior. They do not by themselves establish
 | `rubbleloop.analysis.population_exposure` | `analyze_population_exposure` | WorldPop zonal population estimates | Population indicators per residential zone |
 | `rubbleloop.analysis.priority_scoring` | `analyze_priority_scoring` | Weighted priority score and rank | Prioritized areas and criterion breakdown |
 | `tests/test_priority_scoring.py` | pytest tests | Verifies core scoring behavior | Regression confidence for SA-008 |
+| `rubbleloop.analysis.locality_priority_comparison` | `analyze_locality_priority_comparison` | Aggregates residential priority scores by locality and attaches population information | Geographic priority comparison (SA-012) |
+| `rubbleloop.analysis.debris_clusters_facilities` | Debris-cluster/facility integration analysis | DBSCAN debris clusters with nearby critical-facility information | Cluster and facility context (SA-013) |
+| `tests/test_locality_priority_comparison.py` | pytest tests | Verifies locality aggregation and mapping behavior (7 focused tests passed) | Regression confidence for SA-012 |
+| `tests/test_debris_clusters_facilities.py` | pytest tests | Verifies cluster/facility integration and distance validation (8 focused tests passed) | Regression confidence for SA-013 |
 
 ---
 
@@ -457,3 +461,66 @@ These tests verify the tested code behavior. They do not by themselves establish
 The Spatial Analysis layer produces descriptive statistics and residential-area indicators from the project’s geospatial datasets. The Backend can consume the returned dictionaries, join residential-level results with geometry through `osm_id`, and expose them to the frontend for dashboards, maps, filters, and priority ranking.
 
 The most integrated result is the **multi-criteria priority scoring** module: it combines building damage (40%), debris (30%), population exposure (20%), and critical-facility proximity (10%) into a relative 0–100 score and descending rank for each residential area.
+
+### 4.6 Geographic priority comparison by locality (SA-012)
+
+**Function:** `analyze_locality_priority_comparison(repository_root)`  
+**Module:** `rubbleloop.analysis.locality_priority_comparison`  
+**Test file:** `tests/test_locality_priority_comparison.py`
+
+**Purpose**  
+Aggregates residential-area priority scores to locality-level summaries to support geographic comparison of priority across localities. It also attaches the 2026 population information to the corresponding locality records.
+
+**Processing**
+1. Uses the residential-area priority results as the source of priority scores.
+2. Maps residential areas to localities using the **largest-area-overlap** method.
+3. Aggregates priority information at locality level while preventing residential areas from being duplicated in the aggregation.
+4. Includes all localities in the output, including localities with no mapped residential areas; these receive a residential-area count of zero.
+5. Attaches population data to the matching locality.
+
+**Output**
+The analysis returns a locality-level comparison with summary counts and aggregated priority-score information, alongside population information. The mapping method is identified as `largest_area_overlap`.
+
+**Backend use**
+- Supports geographic comparison of priority between localities.
+- Use the locality identifier to join the comparison output with locality records and map geometry.
+- Localities without residential-area records remain represented in the results, with zero residential-area count.
+
+**Verification**
+The focused test file reported **7 passed**. Tests cover expected summary counts, aggregation of locality priority scores, inclusion of all localities, handling of localities without residential areas, prevention of residential-area duplication, correct population attachment, and the largest-area-overlap mapping method.
+
+### 4.7 Debris clusters and critical-facilities integration (SA-013)
+
+**Module:** `rubbleloop.analysis.debris_clusters_facilities`  
+**Test file:** `tests/test_debris_clusters_facilities.py`
+
+**Purpose**  
+Identifies spatial clusters of debris and integrates nearby critical-facility information to help examine the geographic relationship between debris concentrations and critical facilities.
+
+**Inputs**
+- Debris spatial features used for clustering.
+- Critical-facility spatial features.
+- A configurable distance threshold for identifying nearby facilities.
+
+**Processing**
+1. Performs spatial clustering of debris features using DBSCAN.
+2. Identifies cluster membership and excludes DBSCAN noise points from the cluster results.
+3. Associates nearby critical-facility information with identified debris clusters.
+4. Provides cluster-level information together with the related nearby-facility details.
+5. Validates the configured distance threshold, rejecting zero, negative, infinite, NaN, and boolean values.
+
+**Output**
+The analysis provides identified debris clusters and information about critical facilities located nearby. Cluster records include associated facility information; DBSCAN noise features are not treated as valid clusters.
+
+**Backend use**
+- Can support map visualization of debris clusters and nearby critical facilities.
+- Enables the application to present cluster information alongside facility context.
+- The distance threshold is an analysis parameter and should be communicated to consumers when results are displayed or compared.
+
+**Verification**
+The focused test file reported **8 passed**. Tests cover cluster identification, nearby-facility information in cluster records, exclusion of DBSCAN noise, and validation of invalid distance-threshold values.
+
+> **Implementation note:** The descriptions above document the task behavior and tests available at the time of writing. Confirm the exact function signature and response field names against `src/rubbleloop/analysis/debris_clusters_facilities.py` before treating them as a stable Backend/API contract.
+
+For the latest full repository test run after adding SA-012 and SA-013, pytest reported **248 passed, 4 skipped, and 49 warnings**. The four skipped tests were supplementary-data checks requiring a processed data snapshot that was not available in the test environment. The skipped checks were not test failures.
+
