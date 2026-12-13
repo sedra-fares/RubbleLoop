@@ -17,3 +17,5 @@ matplotlib==3.11.2
 uvicorn==0.56.0
 httpx2==2.18.1
 scikit-learn==1.10.0
+google-genai==3.9.0
+python-dotenv==1.2.4
