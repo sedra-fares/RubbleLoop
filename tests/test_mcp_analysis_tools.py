@@ -861,3 +861,148 @@ def test_residential_debris_invalid_ranking():
         analysis_tools.get_residential_debris_exposure(
             rank_by="invalid"
         )
+
+
+@pytest.fixture
+def population_near_debris_mock(monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from rubbleloop.mcp_server import analysis_tools
+
+    calls = []
+
+    def fake_analysis(repository_root, distance_m):
+        calls.append(distance_m)
+
+        return gpd.GeoDataFrame(
+            {
+                "layer": ["unep_debris_gaza"],
+                "distance_m": [float(distance_m)],
+                "debris_cells": [10],
+                "buffered_area_km2": [2.5],
+                "estimated_population": [1000.5],
+                "valid_pixel_count": [100],
+                "zero_population_pixel_count": [5],
+                "nodata_pixel_count": [10],
+                "all_touched_estimated_population": [1100.5],
+                "all_touched_valid_pixel_count": [110],
+            },
+            geometry=[box(0, 0, 100, 100)],
+            crs="EPSG:32636",
+        )
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_population_near_debris",
+        fake_analysis,
+    )
+
+    return calls
+
+
+def test_population_near_debris_default_distance(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+
+    assert result.distance_m == 100.0
+    assert population_near_debris_mock == [100.0]
+
+
+def test_population_near_debris_custom_distance(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris(distance_m=500)
+
+    assert result.distance_m == 500.0
+    assert population_near_debris_mock == [500]
+
+
+def test_population_near_debris_preserves_statistics(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+
+    assert result.debris_cells == 10
+    assert result.buffered_area_km2 == 2.5
+    assert result.estimated_population == 1000.5
+    assert result.valid_pixel_count == 100
+    assert result.zero_population_pixel_count == 5
+    assert result.nodata_pixel_count == 10
+    assert result.all_touched_estimated_population == 1100.5
+    assert result.all_touched_valid_pixel_count == 110
+
+
+def test_population_near_debris_output_metadata(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+    from rubbleloop.mcp_server.schemas import (
+        PopulationNearDebrisOutput,
+    )
+
+    result = get_population_near_debris()
+
+    assert isinstance(result, PopulationNearDebrisOutput)
+    assert result.unit == "people"
+    assert result.zonal_method == "pixel_center"
+    assert result.sensitivity_method == "all_touched"
+    assert result.source
+    assert result.limitations
+
+
+def test_population_near_debris_json_serialization(
+    population_near_debris_mock,
+):
+    import json
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+    payload = result.model_dump(mode="json")
+
+    assert "geometry" not in payload
+    assert len(payload) == 15
+
+    json.dumps(payload, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "distance",
+    [
+        0,
+        -100,
+        True,
+        "100",
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+    ],
+)
+def test_population_near_debris_invalid_distance(
+    distance,
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    with pytest.raises(ValueError, match="distance_m"):
+        get_population_near_debris(distance_m=distance)
+
+    assert population_near_debris_mock == []

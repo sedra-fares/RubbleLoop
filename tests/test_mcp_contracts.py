@@ -26,7 +26,7 @@ async def check_tool_contracts():
                 tool.name: tool for tool in response.tools
             }
 
-            assert len(tools) == 16
+            assert len(tools) == 17
 
             for name, tool in tools.items():
                 assert tool.description, name
@@ -56,6 +56,7 @@ async def check_tool_contracts():
                 ("get_debris_clusters", "eps"),
                 ("find_nearby_features", "distance_m"),
                 ("get_road_damage", "distance_m"),
+                ("get_population_near_debris", "distance_m"),
             ]
 
             for name, field in positive_fields:
@@ -130,6 +131,10 @@ INVALID_REQUESTS = [
         "group_by": "damage_class",
         "area_name": "Gaza",
     }),
+    ("get_population_near_debris", {"distance_m": 0}),
+("get_population_near_debris", {"distance_m": -100}),
+("get_population_near_debris", {"distance_m": True}),
+("get_population_near_debris", {"distance_m": "100"}),
 ]
 
 

@@ -485,3 +485,21 @@ class PriorityRankingOutput(ToolOutput):
     returned_areas: int = Field(ge=0)
     results: list[PriorityRecord]
     limitations: list[str]
+
+
+class PopulationNearDebrisOutput(ToolOutput):
+    source: str
+    layer: Literal["unep_debris_gaza"]
+    distance_m: float = Field(gt=0)
+    debris_cells: int = Field(ge=0)
+    buffered_area_km2: float = Field(ge=0)
+    estimated_population: float = Field(ge=0)
+    valid_pixel_count: int = Field(ge=0)
+    zero_population_pixel_count: int = Field(ge=0)
+    nodata_pixel_count: int = Field(ge=0)
+    all_touched_estimated_population: float = Field(ge=0)
+    all_touched_valid_pixel_count: int = Field(ge=0)
+    zonal_method: Literal["pixel_center"]
+    sensitivity_method: Literal["all_touched"]
+    unit: Literal["people"]
+    limitations: list[str]

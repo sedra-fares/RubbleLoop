@@ -8,6 +8,13 @@ from rubbleloop.mcp_server.schemas import (
     RoadDamageOutput,
     NearbyFeaturesOutput,
 )
+from rubbleloop.analysis.population_near_debris import (
+    analyze_population_near_debris,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    PopulationNearDebrisOutput,
+)
 from rubbleloop.mcp_server.schemas import (
     ResidentialExposureOutput,
     PopulationExposureOutput,
@@ -729,3 +736,58 @@ def get_residential_debris_exposure(
             "Results do not establish actual safety or removal feasibility.",
         ],
     }))
+
+
+def get_population_near_debris(
+    distance_m: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 100.0,
+) -> PopulationNearDebrisOutput:
+    """
+    Estimate population within a specified distance of known
+    positive debris cells across the Gaza study area.
+
+    Distance is measured in meters. Overlapping debris buffers
+    are dissolved to avoid double-counting population.
+
+    Returns WorldPop population estimates using pixel-center
+    inclusion and an all-touched sensitivity comparison.
+    """
+    if (
+        isinstance(distance_m, bool)
+        or not isinstance(distance_m, (int, float))
+        or not np.isfinite(distance_m)
+        or distance_m <= 0
+    ):
+        raise ValueError(
+            "distance_m must be a positive finite number."
+        )
+
+    analysis = analyze_population_near_debris(
+        repository_root=PROJECT_ROOT,
+        distance_m=distance_m,
+    )
+
+    row = analysis.drop(columns="geometry").iloc[0].to_dict()
+
+    return PopulationNearDebrisOutput.model_validate(
+        _json_safe({
+            "source": "UNEP July 2025 and WorldPop 2025",
+            **row,
+            "zonal_method": "pixel_center",
+            "sensitivity_method": "all_touched",
+            "unit": "people",
+            "limitations": [
+                "Population values are modeled estimates, not verified current residents.",
+                "Only debris cells with known positive quantities are included.",
+                "Unknown debris quantities are excluded.",
+                "Overlapping buffers are dissolved to avoid double-counting population.",
+                "Pixel-center inclusion is the primary estimation method.",
+                "All-touched inclusion is a sensitivity comparison.",
+                "The buffered area is not explicitly clipped to Gaza's administrative boundary.",
+                "Results cover the study area rather than individual localities or neighborhoods.",
+                "Proximity to debris does not establish actual health risk or safe removal conditions.",
+            ],
+        })
+    )
