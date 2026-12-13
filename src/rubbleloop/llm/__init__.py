@@ -8,6 +8,19 @@ from rubbleloop.llm.mcp_client import (
     MCPToolError,
     RubbleLoopMCPClient,
 )
+from rubbleloop.llm.assistant_schemas import (
+    AssistantRequest,
+    AssistantResponse,
+    AssistantValidationResponse,
+    AssistantErrorResponse,
+)
+from rubbleloop.llm.assistant_service import AssistantService
+from rubbleloop.llm.session_manager import (
+    SessionManager,
+    SessionError,
+    SessionNotFoundError,
+    SessionLimitError,
+)
 
 
 __all__ = [
@@ -18,4 +31,13 @@ __all__ = [
     "GeminiProvider",
     "MCPToolError",
     "RubbleLoopMCPClient",
+        "AssistantRequest",
+    "AssistantResponse",
+    "AssistantValidationResponse",
+    "AssistantErrorResponse",
+    "AssistantService",
+    "SessionManager",
+    "SessionError",
+    "SessionNotFoundError",
+    "SessionLimitError",
 ]

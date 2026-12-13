@@ -556,3 +556,284 @@ full project regression are completed.
 
 The API-ready assistant interface and final integration
 contract will be addressed in LLM-004.
+
+
+## LLM-004 — Public Assistant Interface and Session Management
+
+### Objective
+
+Provide a stable, typed, asynchronous interface that allows the
+backend API to access the RubbleLoop assistant without directly
+managing the LLM provider, MCP client, tool execution, or
+conversation context.
+
+### Architecture
+
+Frontend
+    -> Backend REST API
+    -> AssistantService
+    -> RubbleLoopOrchestrator
+    -> Gemini LLM and MCP client
+    -> MCP spatial analysis tools
+    -> Processed spatial datasets
+
+The REST API and frontend remain separate responsibilities.
+
+### Implementation files
+
+| File | Responsibility |
+|---|---|
+| `llm/assistant_schemas.py` | Public request, response, validation, and error schemas |
+| `llm/session_manager.py` | Conversation session lifecycle and isolation |
+| `llm/assistant_service.py` | Public asynchronous assistant interface |
+| `llm/__init__.py` | Public package exports |
+
+### Public interface
+
+The backend can import the assistant directly:
+
+```python
+from rubbleloop.llm import (
+    AssistantService,
+    AssistantRequest,
+)
+
+service = AssistantService()
+
+response = await service.ask(
+    AssistantRequest(
+        question="How much debris is in Jabalia?"
+    )
+)
+
+payload = response.model_dump(mode="json")
+```
+
+The service should be initialized once per application process,
+rather than recreated for every request.
+
+The `is_ready` property indicates successful local initialization.
+It does not guarantee live Gemini or MCP connectivity.
+
+### Request contract
+
+| Field | Type | Description |
+|---|---|---|
+| `question` | string | Required natural-language question, 1–4000 characters |
+| `session_id` | string or null | Optional existing session identifier, maximum 128 characters |
+
+Leading and trailing whitespace is removed.
+
+Unexpected fields and invalid input types are rejected.
+
+When no session identifier is supplied, a new conversation
+session is created if capacity is available.
+
+An unknown session identifier returns an `invalid_session`
+error rather than silently creating another session.
+
+### Response contract
+
+| Field | Type |
+|---|---|
+| `success` | boolean |
+| `session_id` | string or null |
+| `answer` | string or null |
+| `model` | string or null |
+| `provider` | string or null |
+| `tools_used` | list of strings |
+| `rounds` | integer |
+| `validation` | object or null |
+| `error` | object or null |
+
+Successful responses contain the answer, session identifier,
+provider information, orchestration rounds, and validation
+metadata.
+
+The `tools_used` field contains unique successful tool names
+from the current request.
+
+Raw MCP tool results, internal conversation context, system
+instructions, and API credentials are not exposed as response
+fields.
+
+### Validation metadata
+
+| Field | Description |
+|---|---|
+| `is_valid` | Structural response validation status |
+| `has_evidence` | Whether supporting MCP evidence is available |
+| `requires_clarification` | Whether geographic clarification is required |
+| `warnings` | Validation warnings |
+
+Structural validation does not independently guarantee the
+factual accuracy of every generated statement.
+
+A geographic clarification response is a successful assistant
+interaction, not a service execution error.
+
+### Conversation sessions
+
+Conversation sessions use UUID4 identifiers and independent
+conversation contexts.
+
+Default limits:
+
+- Maximum active sessions: 100.
+- Maximum retained turns per session: 10.
+
+The backend must retain the returned session identifier and
+supply it with subsequent questions:
+
+```python
+followup = await service.ask(
+    AssistantRequest(
+        question="What about its population?",
+        session_id=response.session_id,
+    )
+)
+```
+
+Supported lifecycle operations:
+
+```python
+await service.reset_session(session_id)
+await service.delete_session(session_id)
+```
+
+Reset clears conversation history while retaining the session
+identifier.
+
+Deletion clears history, removes the session, and releases
+session capacity.
+
+Unknown sessions raise `SessionNotFoundError` for reset and
+deletion operations.
+
+### Concurrency
+
+Each session has an independent asynchronous lock.
+
+Requests within the same session are serialized to preserve
+conversation consistency.
+
+Independent sessions can execute concurrently.
+
+Session reset and deletion are coordinated using the same
+session lock.
+
+Session existence is checked again after acquiring the lock
+to prevent operations on sessions deleted while waiting.
+
+### Error handling
+
+Failed assistant requests return structured errors containing:
+
+- `code`
+- `message`
+- `retryable`
+
+Supported error codes:
+
+| Code | Retryable |
+|---|---|
+| `invalid_question` | No |
+| `invalid_session` | No |
+| `session_limit` | Yes |
+| `rate_limit` | Yes |
+| `timeout` | Yes |
+| `service_unavailable` | Yes |
+| `processing_limit` | No |
+| `configuration_error` | No |
+| `internal_error` | No |
+
+Error messages support Arabic and English where applicable.
+
+Unexpected execution and response-construction exceptions
+are converted into sanitized structured errors.
+
+The retryable flag indicates that another attempt may succeed
+after the underlying condition is resolved. Automatic retries
+are not implemented.
+
+HTTP status mapping remains the responsibility of the
+backend REST API.
+
+### Live evaluation
+
+Nine service-level scenarios passed:
+
+1. Arabic debris quantity question for Jabalia.
+2. Contextual population follow-up within the same session.
+3. Independent conversation and capability question.
+4. Ambiguous Gaza location clarification.
+5. Clarification follow-up selecting Gaza city.
+6. Unknown geographic location handling.
+7. Unknown session rejection.
+8. Conversation reset.
+9. Session deletion and subsequent rejection.
+
+The live evaluation exercised the configured Gemini provider,
+MCP server, spatial analysis functions, and processed datasets.
+
+### Automated testing
+
+| Test module | Passed |
+|---|---:|
+| `test_llm_assistant_schemas.py` | 87 |
+| `test_llm_session_manager.py` | 62 |
+| `test_llm_assistant_service.py` | 62 |
+| `test_llm_assistant_concurrency.py` | 16 |
+| Total | 227 |
+
+Additional verification:
+
+- 50 smoke checks passed.
+- 9 live evaluation scenarios passed.
+- Combined automated tests: 227 passed in 3.16 seconds.
+- Full regression: 1260 passed, 1 skipped, 2 deselected.
+- Full regression duration: 87.28 seconds.
+- Exit code: 0.
+
+The two deselected tests require Windows symlink permissions
+that were unavailable in the local development environment.
+
+### Known limitations
+
+- Sessions are stored in memory and are lost when the
+  application process restarts.
+- Session storage is not shared across multiple workers.
+- Automatic session expiration and eviction are not implemented.
+- Session identifiers do not provide authentication or
+  authorization.
+- Session ownership and access control must be handled by
+  the backend if required.
+- Conversation history is bounded by turn count, not by
+  total memory consumption.
+- Conversation changes are not automatically rolled back
+  if public response construction fails after a turn is saved.
+- Non-spatial questions may receive a warning indicating
+  that no supporting MCP evidence is available.
+- Concurrency tests use simulated assistant execution and
+  do not establish production load capacity or live provider
+  thread safety.
+- Cancelling an asynchronous request does not guarantee
+  cancellation of an underlying provider network operation.
+- Initialization failures require service recreation after
+  the underlying problem is resolved.
+- Live provider availability and quota limits remain
+  external dependencies.
+
+### Integration status
+
+The public assistant interface is implemented and tested.
+
+The backend team can integrate the assistant without directly
+handling MCP sessions, Gemini function calling, geographic
+provenance, tool validation, or conversation history.
+
+No REST endpoints or frontend components are introduced
+by LLM-004.
+
+Backend integration and final application-level testing remain
+separate activities.
