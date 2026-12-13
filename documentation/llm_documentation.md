@@ -336,3 +336,223 @@ tool selection across seven Arabic and English questions.
 
 These limitations will be addressed or explicitly scoped
 during LLM-003 and LLM-004.
+
+
+## LLM-003 — Grounded Responses and Conversation Context
+
+### Objective
+
+Improve the reliability of the RubbleLoop assistant by grounding
+responses in MCP tool results, maintaining conversation context,
+enforcing geographic identifier provenance, and providing safe,
+localized error handling.
+
+### Implemented Components
+
+| Module | Responsibility |
+|---|---|
+| `conversation.py` | Bounded conversation history and independent turn storage |
+| `geographic_provenance.py` | Verification of geographic identifiers before analysis |
+| `result_reduction.py` | Reduction of large MCP payloads before sending them to Gemini |
+| `historical_evidence.py` | Extraction of supporting MCP evidence from previous turns |
+| `response_validation.py` | Structural response validation and evidence metadata |
+| `error_handling.py` | Error classification and Arabic/English localization |
+| `safe_execution.py` | Safe assistant execution and structured error responses |
+| `priority_guard.py` | Deterministic enforcement of explicit priority analysis scope |
+| `orchestrator.py` | Integration of all components into the assistant workflow |
+
+### Conversation Context
+
+The assistant supports multi-turn conversations through
+`ConversationContext`.
+
+- Stores questions, answers, tool calls, and original tool results.
+- Retains up to 10 conversation turns by default.
+- Supports follow-up questions and geographic identifier reuse.
+- Protects stored conversation data through defensive copying.
+- Extracts historical MCP evidence from the latest five turns
+  by default.
+
+Previously generated answers are not treated as independent
+analytical evidence.
+
+### Geographic Provenance
+
+Geographic identifiers must originate from successful
+`resolve_location` results before being used in geographic
+analysis tools.
+
+The provenance mechanism:
+
+- Rejects unverified geographic identifiers.
+- Distinguishes governorates, localities, and neighborhoods.
+- Reuses verified identifiers from previous conversation turns.
+- Prevents analysis from proceeding when geographic resolution
+  is incomplete.
+
+### MCP Result Reduction
+
+Large MCP results are reduced before being forwarded to the
+language model.
+
+Reduction includes:
+
+- Removal of geometry and coordinate payloads.
+- Selection of relevant spatial feature attributes.
+- Limiting top-level result collections to 20 records by default.
+- Preservation of summary statistics and available metadata.
+- Explicit metadata indicating reduction and truncation.
+
+Original MCP results remain available in the execution trace
+and conversation context.
+
+### Historical Evidence
+
+Historical evidence is extracted from previous successful MCP
+executions.
+
+Failed tool results and unresolved geographic locations are
+excluded. Original numerical precision and tool arguments
+are preserved.
+
+This enables follow-up questions and comparisons without
+unnecessarily repeating spatial analysis.
+
+### Response Validation
+
+Each completed assistant response includes validation metadata:
+
+- `is_valid`
+- `has_evidence`
+- `requires_clarification`
+- `warnings`
+
+Validation checks response structure, supporting evidence
+availability, geographic clarification requirements, and
+tool execution failures.
+
+This mechanism does not independently verify every numerical
+claim or determine whether all available evidence is relevant
+to the current question.
+
+### Priority Scope Enforcement
+
+The priority guard distinguishes between:
+
+- Locality-level priority comparison.
+- Residential-area priority ranking.
+
+Explicit locality questions must use
+`get_locality_priority_comparison`.
+
+Explicit residential-area questions must use
+`get_priority_ranking`.
+
+Incorrect tool selections are rejected before MCP execution,
+allowing the language model to recover and select the correct
+tool.
+
+Arabic and English scope expressions are supported, including
+Arabic expressions with the attached conjunction waw.
+
+### Safe Execution and Error Handling
+
+The `safe_ask()` interface returns structured success or
+error results.
+
+Supported error categories:
+
+- Invalid question
+- Rate limit
+- Timeout
+- Service unavailable
+- Processing limit
+- Configuration error
+- Internal error
+
+Error messages are localized in Arabic or English according
+to the question.
+
+Raw internal exception messages are not exposed through
+the structured assistant error response.
+
+Retryability is reported without automatically retrying
+failed requests.
+
+### Live Evaluation
+
+Live bilingual evaluation covered:
+
+- Debris quantities by locality.
+- Geographic ambiguity and clarification.
+- Follow-up population questions.
+- Historical evidence reuse.
+- Comparison of debris quantities between localities.
+- Residential debris exposure.
+- Population near debris.
+- Critical facilities near debris clusters.
+- Locality and residential priority rankings.
+- Unknown geographic locations.
+- General conversational questions.
+
+The evaluation identified incorrect priority tool selection,
+which was addressed through deterministic scope enforcement.
+
+Three requests in the initial evaluation returned internal
+errors. Subsequent individual retries succeeded, but the
+original causes were not established.
+
+### Automated Testing
+
+| Test group | New passing tests |
+|---|---:|
+| Conversation context | 21 |
+| Geographic provenance | 43 |
+| Result reduction | 26 |
+| Historical evidence | 27 |
+| Response validation | 31 |
+| Error handling | 52 |
+| Safe execution | 32 |
+| Priority guard | 40 |
+| Orchestrator integration | 9 |
+| Total | 281 |
+
+The complete orchestrator test suite contains 46 passing
+tests, including 37 existing tests.
+
+Full project regression:
+
+- 1,033 passed
+- 1 skipped
+- 2 deselected
+- 0 failed
+- Execution time: 66.87 seconds
+
+The two deselected tests require Windows symlink capabilities
+that are unavailable in the local development environment.
+
+### Known Limitations
+
+- Response validation is structural rather than claim-level
+  factual verification.
+- Historical evidence is not automatically refreshed.
+- Result reduction may omit individual records or attributes.
+- Nested result collections do not have a strict size limit.
+- No strict language-model token budget is enforced.
+- Geographic and priority guards do not cover every possible
+  natural-language expression.
+- Recovered tool-selection errors may still produce warnings.
+- Error classification does not comprehensively unwrap
+  nested exception groups.
+- Provider initialization errors are outside the current
+  safe execution wrapper.
+- Automatic retries and request-level timeout enforcement
+  are not implemented by the safe execution wrapper.
+
+### Status
+
+Implementation, live evaluation, automated testing, and
+full project regression are completed.
+
+The API-ready assistant interface and final integration
+contract will be addressed in LLM-004.
