@@ -141,3 +141,198 @@ Remaining functionality includes:
 These capabilities will be implemented in LLM-002, LLM-003 and LLM-004.
 
 Gemini Flash-Lite is the initial development model. Its suitability for the complete assistant remains subject to evaluation. Free-tier usage limits and external-provider data handling must also be considered.
+
+
+## LLM-002 — Natural Language Understanding and Tool Orchestration
+
+### Overview
+
+LLM-002 extends the LLM provider integration with automatic
+MCP tool discovery, native Gemini function calling, argument
+validation, geographic resolution safeguards, and multi-step
+tool execution.
+
+The assistant supports Arabic and English natural-language
+questions about debris, building damage, population exposure,
+critical facilities, and reconstruction priorities.
+
+### Implementation Components
+
+| Module | Responsibility |
+|---|---|
+| provider.py | Provider response and tool-related data structures |
+| gemini_provider.py | Native Gemini function calling |
+| tool_registry.py | MCP tool discovery and registration |
+| gemini_tools.py | Conversion of MCP schemas into Gemini function declarations |
+| tool_validation.py | JSON Schema argument validation |
+| geographic_guard.py | Geographic scope detection and ambiguity safeguards |
+| orchestrator.py | Multi-step LLM and MCP execution workflow |
+
+### Execution Workflow
+
+1. Receive a natural-language question.
+2. Establish an MCP server connection.
+3. Discover available MCP tools and their input schemas.
+4. Convert MCP schemas into Gemini function declarations.
+5. Submit the question and available tools to Gemini.
+6. Extract requested function calls.
+7. Validate tool names and arguments.
+8. Apply geographic resolution safeguards.
+9. Execute validated tools through the MCP client.
+10. Return structured tool results to Gemini.
+11. Repeat when additional analysis is required.
+12. Return the final answer and execution trace.
+
+### Tool Discovery
+
+The MCP server exposes 19 tools.
+
+The assistant makes 18 analytical and geographic tools
+available to Gemini. The health_check tool is reserved
+for infrastructure verification.
+
+Tool definitions are discovered dynamically from the MCP
+server rather than maintained as a separate hardcoded list.
+
+### Tool Argument Validation
+
+The jsonschema library is used to validate LLM-generated
+arguments against MCP input schemas.
+
+Validation rejects:
+
+- Unknown or unauthorized tools.
+- Missing required arguments.
+- Unexpected arguments.
+- Invalid argument types.
+- Unsupported enumeration values.
+- Values outside defined constraints.
+- Non-finite numeric values.
+- Non-serializable arguments.
+
+MCP server-side validation remains the final validation layer.
+
+### Geographic Resolution
+
+The geographic guard recognizes explicit administrative
+scope indicators in Arabic and English.
+
+Supported geographic levels are:
+
+- Governorate.
+- Locality.
+- Neighborhood.
+
+The guard removes inferred geographic scope when the user
+has not explicitly specified a geographic level.
+
+When exactly one geographic level is explicitly specified,
+the guard applies that level to the resolution request.
+
+Ambiguous, unresolved, or failed geographic resolution
+blocks subsequent tool execution within the current request.
+
+### Execution Limits
+
+Default orchestration limits:
+
+- Maximum model rounds: 6.
+- Maximum tool-call attempts: 12.
+
+These limits prevent uncontrolled execution loops.
+
+Gemini automatic function execution is disabled because
+tool execution is managed explicitly through the MCP client.
+
+Original Gemini response content is preserved to retain
+function-call metadata and thought signatures.
+
+### Assistant Result
+
+The orchestrator returns an AssistantResult containing:
+
+- Original question.
+- Final answer.
+- Model identifier.
+- Provider identifier.
+- Tool-call attempts.
+- Tool results and errors.
+- Number of model rounds.
+
+### Example Usage
+
+```python
+import asyncio
+
+from rubbleloop.llm.config import load_llm_config
+from rubbleloop.llm.gemini_provider import GeminiProvider
+from rubbleloop.llm.orchestrator import RubbleLoopOrchestrator
+
+
+async def main():
+    config = load_llm_config()
+    provider = GeminiProvider(config)
+    assistant = RubbleLoopOrchestrator(provider)
+
+    result = await assistant.ask(
+        "How much debris is in Jabalia?"
+    )
+
+    print(result.answer)
+
+
+asyncio.run(main())
+```
+
+### Additional Dependency
+
+- jsonschema==4.26.0
+
+### Validation Results
+
+| Test suite | Passed |
+|---|---:|
+| Tool registry | 23 |
+| Gemini schema conversion | 13 |
+| Tool argument validation | 46 |
+| Geographic guard | 41 |
+| Native Gemini function calling | 19 |
+| Orchestrator | 37 |
+| Total new tests | 179 |
+| Total LLM tests | 242 |
+
+Full project regression:
+
+- 752 passed.
+- 1 skipped.
+- 2 deselected.
+- Execution time: 66.09 seconds.
+- Exit code: 0.
+
+The two deselected tests require Windows symbolic-link
+permissions unavailable in the local development environment.
+
+Live Gemini and MCP evaluation also demonstrated appropriate
+tool selection across seven Arabic and English questions.
+
+### Known Limitations
+
+- Geographic resolution is not yet mandatory at the
+  orchestration level for every location-specific request.
+- Geographic codes are not independently checked against
+  previously resolved locations before analytical execution.
+- Geographic scope detection operates at question level,
+  which limits complex multi-location comparisons.
+- Conversation context is not persisted between requests.
+- Final answer claims are not independently verified
+  against tool results.
+- Large MCP tool responses are forwarded without a
+  dedicated context-size reduction strategy.
+- Response terminology, numerical presentation, and
+  unnamed residential area identification require
+  further refinement.
+- Provider and infrastructure exceptions require
+  additional user-facing error handling.
+
+These limitations will be addressed or explicitly scoped
+during LLM-003 and LLM-004.
