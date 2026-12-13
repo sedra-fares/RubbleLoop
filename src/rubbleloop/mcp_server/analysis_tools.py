@@ -3,10 +3,34 @@
 from rubbleloop.analysis.buffer_proximity import (
     find_features_within_distance,
 )
+from rubbleloop.analysis.locality_priority_comparison import (
+    analyze_locality_priority_comparison,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    LocalityPriorityComparisonOutput,
+)
+from rubbleloop.analysis.priority_scoring import (
+    WEIGHTS as PRIORITY_WEIGHTS,
+)
 from rubbleloop.mcp_server.schemas import (
     BuildingDamageOutput,
     RoadDamageOutput,
     NearbyFeaturesOutput,
+)
+from rubbleloop.analysis.debris_clusters_facilities import (
+    analyze_debris_clusters_facilities,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    ClusterFacilityProximityOutput,
+)
+from rubbleloop.analysis.population_near_debris import (
+    analyze_population_near_debris,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    PopulationNearDebrisOutput,
 )
 from rubbleloop.mcp_server.schemas import (
     ResidentialExposureOutput,
@@ -729,3 +753,387 @@ def get_residential_debris_exposure(
             "Results do not establish actual safety or removal feasibility.",
         ],
     }))
+
+
+def get_population_near_debris(
+    distance_m: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 100.0,
+) -> PopulationNearDebrisOutput:
+    """
+    Estimate population within a specified distance of known
+    positive debris cells across the Gaza study area.
+
+    Distance is measured in meters. Overlapping debris buffers
+    are dissolved to avoid double-counting population.
+
+    Returns WorldPop population estimates using pixel-center
+    inclusion and an all-touched sensitivity comparison.
+    """
+    if (
+        isinstance(distance_m, bool)
+        or not isinstance(distance_m, (int, float))
+        or not np.isfinite(distance_m)
+        or distance_m <= 0
+    ):
+        raise ValueError(
+            "distance_m must be a positive finite number."
+        )
+
+    analysis = analyze_population_near_debris(
+        repository_root=PROJECT_ROOT,
+        distance_m=distance_m,
+    )
+
+    row = analysis.drop(columns="geometry").iloc[0].to_dict()
+
+    return PopulationNearDebrisOutput.model_validate(
+        _json_safe({
+            "source": "UNEP July 2025 and WorldPop 2025",
+            **row,
+            "zonal_method": "pixel_center",
+            "sensitivity_method": "all_touched",
+            "unit": "people",
+            "limitations": [
+                "Population values are modeled estimates, not verified current residents.",
+                "Only debris cells with known positive quantities are included.",
+                "Unknown debris quantities are excluded.",
+                "Overlapping buffers are dissolved to avoid double-counting population.",
+                "Pixel-center inclusion is the primary estimation method.",
+                "All-touched inclusion is a sensitivity comparison.",
+                "The buffered area is not explicitly clipped to Gaza's administrative boundary.",
+                "Results cover the study area rather than individual localities or neighborhoods.",
+                "Proximity to debris does not establish actual health risk or safe removal conditions.",
+            ],
+        })
+    )
+
+def get_cluster_facility_proximity(
+    distance_m: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 1000.0,
+    eps: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 250.0,
+    min_samples: Annotated[
+        int,
+        Field(ge=1, strict=True),
+    ] = 5,
+    cluster_id: Annotated[
+        int,
+        Field(ge=0, strict=True),
+    ] | None = None,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=100, strict=True),
+    ] = 10,
+    facility_limit: Annotated[
+        int,
+        Field(ge=1, le=100, strict=True),
+    ] = 10,
+) -> ClusterFacilityProximityOutput:
+    """
+    Identify critical facility points near DBSCAN debris clusters.
+
+    Distances and eps are measured in meters.
+    Clusters are ranked by nearby facility count.
+    Facilities within each cluster are sorted by distance.
+
+    Provide cluster_id to inspect a specific cluster generated
+    using the same eps and min_samples parameters.
+
+    Returned records are limited while full analysis counts
+    are preserved.
+    """
+
+    for name, value in (
+        ("distance_m", distance_m),
+        ("eps", eps),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not np.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(
+                f"{name} must be a positive finite number."
+            )
+
+    if type(min_samples) is not int or min_samples < 1:
+        raise ValueError(
+            "min_samples must be a positive integer."
+        )
+
+    if cluster_id is not None and (
+        type(cluster_id) is not int or cluster_id < 0
+    ):
+        raise ValueError(
+            "cluster_id must be a non-negative integer."
+        )
+
+    for name, value in (
+        ("limit", limit),
+        ("facility_limit", facility_limit),
+    ):
+        if type(value) is not int or not 1 <= value <= 100:
+            raise ValueError(
+                f"{name} must be an integer between 1 and 100."
+            )
+
+    analysis = analyze_debris_clusters_facilities(
+        repository_root=PROJECT_ROOT,
+        distance_m=distance_m,
+        eps=eps,
+        min_samples=min_samples,
+    )
+
+    summary = dict(analysis["summary"])
+    clusters = analysis["cluster_facility_proximity"]
+
+    # Normalize the empty-cluster summary.
+    summary.setdefault(
+        "clusters_without_nearby_facilities",
+        summary["total_clusters"]
+        - summary["clusters_with_nearby_facilities"],
+    )
+
+    summary.setdefault("analysis_crs", "EPSG:32636")
+
+    total_matches = sum(
+        cluster["nearby_facilities_count"]
+        for cluster in clusters
+    )
+
+    if cluster_id is not None:
+        selected = [
+            cluster
+            for cluster in clusters
+            if cluster["cluster_id"] == cluster_id
+        ]
+
+        if not selected:
+            raise ValueError(
+                f"Cluster {cluster_id} was not found "
+                "for the specified DBSCAN parameters."
+            )
+    else:
+        selected = sorted(
+            clusters,
+            key=lambda cluster: (
+                -cluster["nearby_facilities_count"],
+                cluster["cluster_id"],
+            ),
+        )[:limit]
+
+    results = []
+
+    for cluster in selected:
+        facilities = sorted(
+            cluster["nearby_facilities"],
+            key=lambda facility: facility["distance_m"],
+        )
+
+        returned = facilities[:facility_limit]
+
+        results.append({
+            **cluster,
+            "nearby_facilities": returned,
+            "returned_facilities": len(returned),
+            "facilities_truncated": (
+                len(facilities) > len(returned)
+            ),
+        })
+
+    return ClusterFacilityProximityOutput.model_validate(
+        _json_safe({
+            "source": "UNEP July 2025 and OSM critical facility points",
+            "algorithm": "DBSCAN",
+            "eps": eps,
+            "min_samples": min_samples,
+            "distance_m": distance_m,
+            "cluster_id": cluster_id,
+            "summary": summary,
+            "total_cluster_facility_matches": total_matches,
+            "returned_clusters": len(results),
+            "results": results,
+            "limitations": [
+                "Only critical facility point features are included.",
+                "DBSCAN clusters include debris cells with unknown or zero quantities.",
+                "Clusters represent spatial groupings of cells, not necessarily high debris quantities.",
+                "DBSCAN noise cells are excluded.",
+                "The same facility may occur near multiple clusters.",
+                "Total cluster-facility matches are not unique facility counts.",
+                "Distances are measured between facility points and dissolved cluster geometries.",
+                "The nearest facility may be outside the requested proximity threshold.",
+                "Cluster identifiers depend on the clustering parameters and input dataset.",
+                "Facility names and classifications may be missing.",
+                "Returned records may be truncated while summary counts cover the full analysis.",
+                "Proximity does not establish facility damage, operational status, or safe removal conditions.",
+            ],
+        })
+    )
+
+
+def get_locality_priority_comparison(
+    locality_code: Annotated[
+        str,
+        Field(min_length=1, pattern=r"\S"),
+    ] | None = None,
+    population_year: Annotated[
+        int,
+        Field(ge=2017, le=2026, strict=True),
+    ] = 2026,
+    include_unscored: Annotated[
+        bool,
+        Field(strict=True),
+    ] = False,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=33, strict=True),
+    ] = 10,
+) -> LocalityPriorityComparisonOutput:
+    """
+    Compare residential-area priority scores across Gaza localities.
+
+    Localities are ranked by mean priority score of their mapped
+    residential areas, not by comprehensive locality-wide need.
+
+    Provide locality_code to inspect a specific locality,
+    including localities without priority data.
+
+    Population year selects PCBS contextual population statistics
+    and does not change the underlying priority scores.
+
+    Missing priority scores are returned as null.
+    """
+
+    if locality_code is not None and (
+        not isinstance(locality_code, str)
+        or not locality_code.strip()
+    ):
+        raise ValueError(
+            "locality_code must be a non-empty string."
+        )
+
+    if (
+        type(population_year) is not int
+        or not 2017 <= population_year <= 2026
+    ):
+        raise ValueError(
+            "population_year must be an integer between 2017 and 2026."
+        )
+
+    if type(include_unscored) is not bool:
+        raise ValueError(
+            "include_unscored must be a boolean."
+        )
+
+    if type(limit) is not int or not 1 <= limit <= 33:
+        raise ValueError(
+            "limit must be an integer between 1 and 33."
+        )
+
+    analysis = analyze_locality_priority_comparison(
+        repository_root=PROJECT_ROOT,
+        population_year=population_year,
+    )
+
+    rows = _json_safe(
+        analysis["locality_priority_comparison"]
+    )
+
+    results = []
+
+    for row in rows:
+        overlap = row["mean_overlap_pct"]
+
+        # Correct negligible floating-point overshoot only.
+        if (
+            overlap is not None
+            and 100 < overlap <= 100.000001
+        ):
+            overlap = 100.0
+
+        results.append({
+            "locality_code": str(row["locality_code"]),
+            "name_en": row["NAMEEN"],
+            "name_ar": row["NAMEAR"],
+            "governorate_code": str(row["governorate_code"]),
+            "residential_area_count": row["residential_area_count"],
+            "mean_priority_score": row["mean_priority_score"],
+            "max_priority_score": row["max_priority_score"],
+            "highest_priority_rank": row["highest_priority_rank"],
+            "mean_overlap_pct": overlap,
+            "population": row["population"],
+            "data_type": row["data_type"],
+            "has_priority_data": (
+                row["mean_priority_score"] is not None
+            ),
+        })
+
+    if locality_code is not None:
+        selected = [
+            row for row in results
+            if row["locality_code"] == locality_code
+        ]
+
+        if not selected:
+            raise ValueError(
+                f"Locality {locality_code} was not found."
+            )
+
+    else:
+        selected = [
+            row for row in results
+            if include_unscored or row["has_priority_data"]
+        ]
+
+        selected = sorted(
+            selected,
+            key=lambda row: (
+                not row["has_priority_data"],
+                -(
+                    row["mean_priority_score"]
+                    if row["mean_priority_score"] is not None
+                    else 0.0
+                ),
+                row["locality_code"],
+            ),
+        )[:limit]
+
+    return LocalityPriorityComparisonOutput.model_validate(
+        _json_safe({
+            "source": (
+                "UNOSAT building damage, UNEP debris, "
+                "OSM residential areas and critical facilities, "
+                "WorldPop 2025, PCBS population and "
+                "supplementary geographic boundaries"
+            ),
+            "locality_code": locality_code,
+            "population_year": population_year,
+            "include_unscored": include_unscored,
+            "summary": analysis["summary"],
+            "weights": PRIORITY_WEIGHTS.copy(),
+            "score_scale": "0-100",
+            "returned_localities": len(selected),
+            "results": selected,
+            "limitations": [
+                "Priority scores cover mapped OSM residential areas only.",
+                "Locality scores are arithmetic means of mapped residential-area priority scores.",
+                "Localities without priority data must not be interpreted as having zero or low priority.",
+                "Residential areas are assigned to the neighborhood with the largest positive spatial overlap.",
+                "Neighborhoods are mapped to their dominant locality using spatial intersection relationships.",
+                "The mapping does not establish official administrative membership.",
+                "Highest priority rank refers to the best-ranked residential area within the locality, not the locality's own rank.",
+                "PCBS population is contextual information and is not used to recalculate priority scores.",
+                "PCBS pre-2023 projections do not represent verified current population or displacement.",
+                "The underlying population exposure criterion uses WorldPop 2025.",
+                "Priority scores are relative to the analyzed residential areas and selected criterion weights.",
+                "Priority scores do not establish safe debris removal conditions or comprehensive reconstruction needs.",
+            ],
+        })
+    )

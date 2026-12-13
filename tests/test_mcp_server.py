@@ -63,7 +63,10 @@ async def _check_mcp_protocol():
             assert "get_area_geometry" in tool_names
             assert "get_features_by_area" in tool_names
             assert "get_residential_debris_exposure" in tool_names
-            assert len(tool_names) == 16
+            assert "get_population_near_debris" in tool_names
+            assert "get_cluster_facility_proximity" in tool_names
+            assert "get_locality_priority_comparison" in tool_names
+            assert len(tool_names) == 19
 
             result = await session.call_tool(
                 "health_check",
@@ -118,11 +121,28 @@ async def _check_spatial_tool_execution():
                         "limit": 3,
                     },
                 ),
+                (
+    "get_locality_priority_comparison",
+    {"limit": 3},
+),
+(
+    "get_locality_priority_comparison",
+    {"locality_code": "24552681"},
+),
                 ("get_road_damage", {"distance_m": 100}),
                 ("get_residential_exposure", {"limit": 3}),
                 ("get_population_exposure", {"limit": 3}),
                 ("get_priority_ranking", {"limit": 3}),
                 ("get_residential_debris_exposure", {"limit": 3}),
+                ("get_population_near_debris", {"distance_m": 100}),
+                (
+    "get_cluster_facility_proximity",
+    {
+        "distance_m": 1000,
+        "limit": 3,
+        "facility_limit": 3,
+    },
+),
             ]
 
             for tool_name, arguments in calls:
@@ -171,6 +191,8 @@ def test_spatial_tool_execution():
         "data/processed/worldpop_gaza_2025.tif",
         "data/outputs/supplementary/gaza_localities.gpkg",
         "data/outputs/supplementary/gaza_neighborhoods.gpkg",
+        "data/outputs/supplementary/pcbs_population_by_locality.csv",
+"data/outputs/supplementary/neighborhood_locality_intersections.csv",
     ]
 
     missing = [

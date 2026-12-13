@@ -4,27 +4,19 @@ import geopandas as gpd
 import pandas as pd
 
 from rubbleloop.analysis.priority_scoring import analyze_priority_scoring
+from rubbleloop.data_access.spatial import load_vector_layer
 
+from rubbleloop.data_access.supplementary import (
+    load_neighborhoods,
+    load_localities,
+    load_neighborhood_locality_relationships,
+    load_pcbs_population,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 RESIDENTIAL_LAYER = "residential_areas_gaza"
-NEIGHBORHOODS_LAYER = "gaza_neighborhoods"
-LOCALITIES_LAYER = "gaza_localities"
 
-INTERSECTIONS_FILE = (
-    PROJECT_ROOT
-    / "data"
-    / "supplementary"
-    / "neighborhood_locality_intersections.csv"
-)
-
-POPULATION_FILE = (
-    PROJECT_ROOT
-    / "data"
-    / "supplementary"
-    / "pcbs_population_by_locality.csv"
-)
 
 
 def analyze_locality_priority_comparison(
@@ -40,32 +32,24 @@ def analyze_locality_priority_comparison(
 
     repository_root = Path(repository_root)
 
-    # Load spatial data
-    residential = gpd.read_file(
-        repository_root / "data" / "processed" / "rubble_loop.gpkg",
-        layer=RESIDENTIAL_LAYER,
+        # Load spatial data using shared data-access functions
+    residential = load_vector_layer(
+        repository_root,
+        RESIDENTIAL_LAYER,
     )
 
-    neighborhoods = gpd.read_file(
-        repository_root / "data" / "supplementary" / "gaza_neighborhoods.gpkg",
-        layer=NEIGHBORHOODS_LAYER,
+    neighborhoods = load_neighborhoods(repository_root)
+
+    localities = load_localities(repository_root)
+
+    intersections = load_neighborhood_locality_relationships(
+        repository_root
     )
 
-    localities = gpd.read_file(
-        repository_root / "data" / "supplementary" / "gaza_localities.gpkg",
-        layer=LOCALITIES_LAYER,
+    population = load_pcbs_population(
+        repository_root,
+        year=population_year,
     )
-
-    intersections = pd.read_csv(
-        repository_root / "data" / "supplementary"
-        / "neighborhood_locality_intersections.csv"
-    )
-
-    population = pd.read_csv(
-        repository_root / "data" / "supplementary"
-        / "pcbs_population_by_locality.csv"
-    )
-
     # Normalize identifier types
     residential["osm_id"] = residential["osm_id"].astype(str)
     neighborhoods["neighborhood_code"] = (
@@ -139,9 +123,13 @@ def analyze_locality_priority_comparison(
         * 100
     )
 
-    # Assign each residential area to its largest-overlap neighborhood
+        # Assign only residential areas with positive spatial overlap
     best_match = (
-        joined.sort_values("overlap_m2", ascending=False)
+        joined.loc[joined["overlap_m2"] > 0]
+        .sort_values(
+            ["overlap_m2", "neighborhood_code"],
+            ascending=[False, True],
+        )
         .drop_duplicates("osm_id")
         .copy()
     )
@@ -191,14 +179,6 @@ def analyze_locality_priority_comparison(
         "locality_code"
     )
 
-    mapped = mapped.merge(
-        population_year_data[[
-            "locality_code",
-            "population",
-        ]],
-        on="locality_code",
-        how="left",
-    )
 
     # Aggregate residential priority scores by locality
     comparison = mapped.groupby(
@@ -215,7 +195,7 @@ def analyze_locality_priority_comparison(
         max_priority_score=("priority_score", "max"),
         highest_priority_rank=("priority_rank", "min"),
         mean_overlap_pct=("overlap_pct", "mean"),
-        population=("population", "first"),
+
     ).reset_index()
 
     # Include all localities, including those without residential areas
@@ -240,6 +220,17 @@ def analyze_locality_priority_comparison(
     comparison["residential_area_count"] = (
         comparison["residential_area_count"].fillna(0).astype(int)
     )
+        # Attach population independently of residential coverage
+    comparison = comparison.merge(
+        population_year_data[[
+            "locality_code",
+            "population",
+            "data_type",
+        ]],
+        on="locality_code",
+        how="left",
+        validate="one_to_one",
+    )
 
     comparison = comparison.sort_values(
         "mean_priority_score",
@@ -253,8 +244,15 @@ def analyze_locality_priority_comparison(
             "localities_with_residential_areas": int(
                 (comparison["residential_area_count"] > 0).sum()
             ),
-            "total_residential_areas": int(
-                mapped["osm_id"].nunique()
+                        "total_residential_areas": int(
+                residential["osm_id"].nunique()
+            ),
+            "mapped_residential_areas": int(
+                comparison["residential_area_count"].sum()
+            ),
+            "unmapped_residential_areas": int(
+                residential["osm_id"].nunique()
+                - comparison["residential_area_count"].sum()
             ),
             "population_year": population_year,
             "mapping_method": "Largest Area Overlap",

@@ -861,3 +861,569 @@ def test_residential_debris_invalid_ranking():
         analysis_tools.get_residential_debris_exposure(
             rank_by="invalid"
         )
+
+
+@pytest.fixture
+def population_near_debris_mock(monkeypatch):
+    import geopandas as gpd
+    from shapely.geometry import box
+    from rubbleloop.mcp_server import analysis_tools
+
+    calls = []
+
+    def fake_analysis(repository_root, distance_m):
+        calls.append(distance_m)
+
+        return gpd.GeoDataFrame(
+            {
+                "layer": ["unep_debris_gaza"],
+                "distance_m": [float(distance_m)],
+                "debris_cells": [10],
+                "buffered_area_km2": [2.5],
+                "estimated_population": [1000.5],
+                "valid_pixel_count": [100],
+                "zero_population_pixel_count": [5],
+                "nodata_pixel_count": [10],
+                "all_touched_estimated_population": [1100.5],
+                "all_touched_valid_pixel_count": [110],
+            },
+            geometry=[box(0, 0, 100, 100)],
+            crs="EPSG:32636",
+        )
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_population_near_debris",
+        fake_analysis,
+    )
+
+    return calls
+
+
+def test_population_near_debris_default_distance(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+
+    assert result.distance_m == 100.0
+    assert population_near_debris_mock == [100.0]
+
+
+def test_population_near_debris_custom_distance(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris(distance_m=500)
+
+    assert result.distance_m == 500.0
+    assert population_near_debris_mock == [500]
+
+
+def test_population_near_debris_preserves_statistics(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+
+    assert result.debris_cells == 10
+    assert result.buffered_area_km2 == 2.5
+    assert result.estimated_population == 1000.5
+    assert result.valid_pixel_count == 100
+    assert result.zero_population_pixel_count == 5
+    assert result.nodata_pixel_count == 10
+    assert result.all_touched_estimated_population == 1100.5
+    assert result.all_touched_valid_pixel_count == 110
+
+
+def test_population_near_debris_output_metadata(
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+    from rubbleloop.mcp_server.schemas import (
+        PopulationNearDebrisOutput,
+    )
+
+    result = get_population_near_debris()
+
+    assert isinstance(result, PopulationNearDebrisOutput)
+    assert result.unit == "people"
+    assert result.zonal_method == "pixel_center"
+    assert result.sensitivity_method == "all_touched"
+    assert result.source
+    assert result.limitations
+
+
+def test_population_near_debris_json_serialization(
+    population_near_debris_mock,
+):
+    import json
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    result = get_population_near_debris()
+    payload = result.model_dump(mode="json")
+
+    assert "geometry" not in payload
+    assert len(payload) == 15
+
+    json.dumps(payload, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "distance",
+    [
+        0,
+        -100,
+        True,
+        "100",
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+    ],
+)
+def test_population_near_debris_invalid_distance(
+    distance,
+    population_near_debris_mock,
+):
+    from rubbleloop.mcp_server.analysis_tools import (
+        get_population_near_debris,
+    )
+
+    with pytest.raises(ValueError, match="distance_m"):
+        get_population_near_debris(distance_m=distance)
+
+    assert population_near_debris_mock == []
+
+
+@pytest.fixture
+def cluster_facility_analysis_mock(monkeypatch):
+    from rubbleloop.mcp_server import analysis_tools
+
+    def facility(name, distance):
+        return {
+            "name": name,
+            "facility_type": "hospital",
+            "facility_category": "healthcare",
+            "distance_m": distance,
+        }
+
+    def cluster(cluster_id, facilities, nearest):
+        return {
+            "cluster_id": cluster_id,
+            "debris_cell_count": 10,
+            "nearby_facilities_count": len(facilities),
+            "nearest_facility_distance_m": nearest["distance_m"],
+            "nearest_facility": nearest,
+            "nearby_facilities": facilities,
+            "has_nearby_facilities": bool(facilities),
+        }
+
+    data = {
+        "summary": {
+            "total_clusters": 3,
+            "total_facilities": 5,
+            "clusters_with_nearby_facilities": 2,
+            "clusters_without_nearby_facilities": 1,
+            "distance_threshold_m": 1000.0,
+            "analysis_crs": "EPSG:32636",
+        },
+        "cluster_facility_proximity": [
+            cluster(
+                2,
+                [facility("Hospital A", 100.0)],
+                facility("Hospital A", 100.0),
+            ),
+            cluster(
+                1,
+                [
+                    facility("Hospital B", 300.0),
+                    facility("Hospital C", 50.0),
+                    facility("Hospital D", 150.0),
+                ],
+                facility("Hospital C", 50.0),
+            ),
+            cluster(
+                3,
+                [],
+                facility("Hospital E", 1500.0),
+            ),
+        ],
+    }
+
+    calls = []
+
+    def mock_analysis(**kwargs):
+        calls.append(kwargs)
+        data["summary"]["distance_threshold_m"] = kwargs["distance_m"]
+        return data
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_debris_clusters_facilities",
+        mock_analysis,
+    )
+
+    return analysis_tools, data, calls
+
+
+def test_cluster_facility_default_parameters(
+    cluster_facility_analysis_mock,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert calls[0]["distance_m"] == 1000.0
+    assert calls[0]["eps"] == 250.0
+    assert calls[0]["min_samples"] == 5
+    assert result.returned_clusters == 3
+
+
+def test_cluster_facility_custom_parameters(
+    cluster_facility_analysis_mock,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        distance_m=500,
+        eps=300,
+        min_samples=4,
+    )
+
+    assert calls[0]["distance_m"] == 500
+    assert calls[0]["eps"] == 300
+    assert calls[0]["min_samples"] == 4
+    assert result.distance_m == 500
+
+
+def test_cluster_facility_ranking(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert [r.cluster_id for r in result.results] == [1, 2, 3]
+
+
+def test_cluster_facility_truncation(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        limit=1,
+        facility_limit=2,
+    )
+
+    assert result.returned_clusters == 1
+    assert result.summary.total_clusters == 3
+    assert result.total_cluster_facility_matches == 4
+
+    first = result.results[0]
+
+    assert first.nearby_facilities_count == 3
+    assert first.returned_facilities == 2
+    assert first.facilities_truncated is True
+
+    assert [
+        f.distance_m for f in first.nearby_facilities
+    ] == [50.0, 150.0]
+
+
+def test_cluster_facility_specific_cluster(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        cluster_id=2,
+    )
+
+    assert result.returned_clusters == 1
+    assert result.results[0].cluster_id == 2
+    assert result.results[0].facilities_truncated is False
+
+
+def test_cluster_facility_unknown_cluster(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    with pytest.raises(ValueError, match="not found"):
+        tools.get_cluster_facility_proximity(
+            cluster_id=999,
+        )
+
+
+def test_cluster_facility_nearest_outside_threshold(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        cluster_id=3,
+    )
+
+    cluster = result.results[0]
+
+    assert cluster.has_nearby_facilities is False
+    assert cluster.nearby_facilities_count == 0
+    assert cluster.nearby_facilities == []
+    assert cluster.nearest_facility_distance_m == 1500.0
+
+
+def test_cluster_facility_empty_analysis(
+    cluster_facility_analysis_mock,
+):
+    tools, data, _ = cluster_facility_analysis_mock
+
+    data["summary"] = {
+        "total_clusters": 0,
+        "total_facilities": 5,
+        "clusters_with_nearby_facilities": 0,
+        "distance_threshold_m": 1000.0,
+    }
+
+    data["cluster_facility_proximity"] = []
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert result.returned_clusters == 0
+    assert result.total_cluster_facility_matches == 0
+    assert result.summary.clusters_without_nearby_facilities == 0
+    assert result.summary.analysis_crs == "EPSG:32636"
+    assert result.results == []
+
+
+def test_cluster_facility_json_serialization(
+    cluster_facility_analysis_mock,
+):
+    import json
+
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+    payload = result.model_dump(mode="json")
+
+    json.dumps(payload, allow_nan=False)
+
+    assert "geometry" not in payload
+    assert payload["algorithm"] == "DBSCAN"
+    assert payload["limitations"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"distance_m": 0},
+        {"distance_m": -100},
+        {"distance_m": True},
+        {"distance_m": float("nan")},
+        {"distance_m": float("inf")},
+        {"distance_m": "1000"},
+        {"eps": 0},
+        {"eps": -250},
+        {"eps": True},
+        {"eps": float("inf")},
+        {"min_samples": 0},
+        {"min_samples": 2.5},
+        {"min_samples": True},
+        {"cluster_id": -1},
+        {"cluster_id": True},
+        {"limit": 0},
+        {"limit": 101},
+        {"facility_limit": 0},
+        {"facility_limit": 101},
+    ],
+)
+def test_cluster_facility_invalid_arguments(
+    cluster_facility_analysis_mock,
+    kwargs,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    with pytest.raises(ValueError):
+        tools.get_cluster_facility_proximity(**kwargs)
+
+    assert calls == []
+
+
+@pytest.fixture
+def locality_priority_mock(monkeypatch):
+    from rubbleloop.mcp_server import analysis_tools
+
+    def mock_analysis(repository_root, population_year):
+        rows = []
+
+        for code, name, count, score, population in [
+            ("l1", "Locality A", 2, 80.0, 1000),
+            ("l2", "Locality B", 1, 60.0, 2000),
+            ("l3", "Locality C", 0, None, 3000),
+        ]:
+            rows.append({
+                "locality_code": code,
+                "NAMEEN": name,
+                "NAMEAR": None,
+                "governorate_code": "g1",
+                "residential_area_count": count,
+                "mean_priority_score": score,
+                "max_priority_score": score,
+                "highest_priority_rank": (
+                    1 if code == "l1"
+                    else 3 if code == "l2"
+                    else None
+                ),
+                "mean_overlap_pct": (
+                    100.00000000001 if count else None
+                ),
+                "population": population,
+                "data_type": "pre_2023_population_projection",
+            })
+
+        return {
+            "summary": {
+                "total_localities": 3,
+                "localities_with_residential_areas": 2,
+                "total_residential_areas": 3,
+                "mapped_residential_areas": 3,
+                "unmapped_residential_areas": 0,
+                "population_year": population_year,
+                "mapping_method": "Largest Area Overlap",
+            },
+            "locality_priority_comparison": rows,
+        }
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_locality_priority_comparison",
+        mock_analysis,
+    )
+
+    return analysis_tools.get_locality_priority_comparison
+
+
+def test_locality_priority_ranking(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.returned_localities == 2
+    assert result.results[0].locality_code == "l1"
+    assert result.results[1].locality_code == "l2"
+
+
+def test_locality_priority_limit(locality_priority_mock):
+    result = locality_priority_mock(limit=1)
+
+    assert result.returned_localities == 1
+    assert result.results[0].locality_code == "l1"
+
+
+def test_locality_priority_include_unscored(locality_priority_mock):
+    result = locality_priority_mock(include_unscored=True)
+
+    assert result.returned_localities == 3
+    assert result.results[-1].locality_code == "l3"
+    assert result.results[-1].has_priority_data is False
+
+
+def test_locality_priority_specific_locality(locality_priority_mock):
+    result = locality_priority_mock(locality_code="l2")
+
+    assert result.returned_localities == 1
+    assert result.results[0].mean_priority_score == 60.0
+
+
+def test_locality_priority_unscored_locality(locality_priority_mock):
+    result = locality_priority_mock(locality_code="l3")
+
+    row = result.results[0]
+
+    assert row.has_priority_data is False
+    assert row.mean_priority_score is None
+    assert row.max_priority_score is None
+    assert row.highest_priority_rank is None
+    assert row.population == 3000
+
+
+def test_locality_priority_population_year(locality_priority_mock):
+    result = locality_priority_mock(population_year=2025)
+
+    assert result.population_year == 2025
+    assert result.summary.population_year == 2025
+
+
+def test_locality_priority_weights(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.weights == {
+        "building_damage": 40,
+        "debris": 30,
+        "population_exposure": 20,
+        "critical_facilities_proximity": 10,
+    }
+
+
+def test_locality_priority_overlap_precision(locality_priority_mock):
+    result = locality_priority_mock()
+
+    assert result.results[0].mean_overlap_pct == 100.0
+
+
+def test_locality_priority_strict_json(locality_priority_mock):
+    import json
+
+    result = locality_priority_mock(include_unscored=True)
+
+    payload = result.model_dump(mode="json")
+
+    json.dumps(payload, allow_nan=False)
+
+    assert payload["results"][-1]["mean_priority_score"] is None
+
+
+def test_locality_priority_unknown_code(locality_priority_mock):
+    with pytest.raises(ValueError, match="was not found"):
+        locality_priority_mock(locality_code="unknown")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"locality_code": ""},
+        {"locality_code": "   "},
+        {"locality_code": 123},
+        {"population_year": 2016},
+        {"population_year": 2027},
+        {"population_year": True},
+        {"population_year": "2026"},
+        {"population_year": 2026.0},
+        {"include_unscored": "true"},
+        {"include_unscored": 1},
+        {"include_unscored": None},
+        {"limit": 0},
+        {"limit": 34},
+        {"limit": -1},
+        {"limit": True},
+        {"limit": 2.5},
+        {"limit": "10"},
+    ],
+)
+def test_locality_priority_invalid_arguments(
+    locality_priority_mock,
+    arguments,
+):
+    with pytest.raises(ValueError):
+        locality_priority_mock(**arguments)

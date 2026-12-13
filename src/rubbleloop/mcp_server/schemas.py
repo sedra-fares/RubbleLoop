@@ -485,3 +485,101 @@ class PriorityRankingOutput(ToolOutput):
     returned_areas: int = Field(ge=0)
     results: list[PriorityRecord]
     limitations: list[str]
+
+
+class PopulationNearDebrisOutput(ToolOutput):
+    source: str
+    layer: Literal["unep_debris_gaza"]
+    distance_m: float = Field(gt=0)
+    debris_cells: int = Field(ge=0)
+    buffered_area_km2: float = Field(ge=0)
+    estimated_population: float = Field(ge=0)
+    valid_pixel_count: int = Field(ge=0)
+    zero_population_pixel_count: int = Field(ge=0)
+    nodata_pixel_count: int = Field(ge=0)
+    all_touched_estimated_population: float = Field(ge=0)
+    all_touched_valid_pixel_count: int = Field(ge=0)
+    zonal_method: Literal["pixel_center"]
+    sensitivity_method: Literal["all_touched"]
+    unit: Literal["people"]
+    limitations: list[str]
+
+
+class ClusterFacilityRecord(ToolOutput):
+    name: str | None
+    facility_type: str | None
+    facility_category: str | None
+    distance_m: float = Field(ge=0)
+
+
+class ClusterFacilitySummary(ToolOutput):
+    total_clusters: int = Field(ge=0)
+    total_facilities: int = Field(ge=0)
+    clusters_with_nearby_facilities: int = Field(ge=0)
+    clusters_without_nearby_facilities: int = Field(ge=0)
+    distance_threshold_m: float = Field(gt=0)
+    analysis_crs: Literal["EPSG:32636"]
+
+
+class ClusterFacilityResult(ToolOutput):
+    cluster_id: int = Field(ge=0)
+    debris_cell_count: int = Field(ge=1)
+    nearby_facilities_count: int = Field(ge=0)
+    nearest_facility_distance_m: float | None = Field(ge=0)
+    nearest_facility: ClusterFacilityRecord | None
+    nearby_facilities: list[ClusterFacilityRecord]
+    has_nearby_facilities: bool
+    returned_facilities: int = Field(ge=0)
+    facilities_truncated: bool
+
+
+class ClusterFacilityProximityOutput(ToolOutput):
+    source: str
+    algorithm: Literal["DBSCAN"]
+    eps: float = Field(gt=0)
+    min_samples: int = Field(ge=1)
+    distance_m: float = Field(gt=0)
+    cluster_id: int | None = Field(ge=0)
+    summary: ClusterFacilitySummary
+    total_cluster_facility_matches: int = Field(ge=0)
+    returned_clusters: int = Field(ge=0)
+    results: list[ClusterFacilityResult]
+    limitations: list[str]
+
+
+class LocalityPrioritySummary(ToolOutput):
+    total_localities: int = Field(ge=0)
+    localities_with_residential_areas: int = Field(ge=0)
+    total_residential_areas: int = Field(ge=0)
+    mapped_residential_areas: int = Field(ge=0)
+    unmapped_residential_areas: int = Field(ge=0)
+    population_year: int = Field(ge=2017, le=2026)
+    mapping_method: Literal["Largest Area Overlap"]
+
+
+class LocalityPriorityRecord(ToolOutput):
+    locality_code: str
+    name_en: str | None
+    name_ar: str | None
+    governorate_code: str
+    residential_area_count: int = Field(ge=0)
+    mean_priority_score: float | None = Field(ge=0, le=100)
+    max_priority_score: float | None = Field(ge=0, le=100)
+    highest_priority_rank: int | None = Field(ge=1)
+    mean_overlap_pct: float | None = Field(ge=0, le=100)
+    population: int | None = Field(ge=0)
+    data_type: str | None
+    has_priority_data: bool
+
+
+class LocalityPriorityComparisonOutput(ToolOutput):
+    source: str
+    locality_code: str | None
+    population_year: int = Field(ge=2017, le=2026)
+    include_unscored: bool
+    summary: LocalityPrioritySummary
+    weights: dict[str, float]
+    score_scale: Literal["0-100"]
+    returned_localities: int = Field(ge=0)
+    results: list[LocalityPriorityRecord]
+    limitations: list[str]
