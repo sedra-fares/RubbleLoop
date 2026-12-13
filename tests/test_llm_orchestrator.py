@@ -7,7 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from google.genai import types
+import json
 
+from rubbleloop.llm.conversation import ConversationContext
 from rubbleloop.llm.mcp_client import MCPToolError
 from rubbleloop.llm.orchestrator import (
     AssistantResult,
@@ -705,3 +707,336 @@ def test_provider_error_propagates(setup):
         asyncio.run(
             assistant.ask("Analyze debris.")
         )
+
+
+def test_conversation_context_integration(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    provider.generate_with_tools.side_effect = [
+        model_response(text="Hello!"),
+        model_response(text="I can analyze debris."),
+    ]
+
+    asyncio.run(
+        assistant.ask("Hello", context=context)
+    )
+
+    asyncio.run(
+        assistant.ask(
+            "What can you do?",
+            context=context,
+        )
+    )
+
+    assert context.turn_count == 2
+    assert context.turns[0].question == "Hello"
+    assert context.latest_turn.answer == (
+        "I can analyze debris."
+    )
+
+    client.call_tool.assert_not_called()
+
+
+def test_unverified_identifier_blocked(setup):
+    assistant, provider, client, _ = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[debris_call()]),
+        model_response(text="Location verification needed."),
+    ]
+
+    result = asyncio.run(
+        assistant.ask("How much debris is in Jabalia?")
+    )
+
+    client.call_tool.assert_not_called()
+
+    assert result.tool_results[0].is_error
+
+    assert "has not been verified" in (
+        result.tool_results[0].result["error"]
+    )
+
+
+def test_verified_identifier_reused(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[resolve_call()]),
+        model_response(text="Jabalia identified."),
+        model_response(calls=[debris_call()]),
+        model_response(text="Estimated debris: 100 tonnes."),
+    ]
+
+    client.call_tool.side_effect = [
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "24552790",
+                }
+            ],
+        },
+        {"debris_tonnes": 100},
+    ]
+
+    asyncio.run(
+        assistant.ask(
+            "Identify Jabalia.",
+            context=context,
+        )
+    )
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    assert client.call_tool.await_count == 2
+    assert len(result.tool_calls) == 1
+    assert not result.tool_results[0].is_error
+    assert result.validation.has_evidence
+
+
+def test_reduced_payload_and_full_trace(setup):
+    assistant, provider, client, _ = setup
+
+    captured_contents = []
+
+    responses = iter([
+        model_response(calls=[statistics_call()]),
+        model_response(text="Analysis completed."),
+    ])
+
+    def generate(contents, tools, **kwargs):
+        captured_contents.append(list(contents))
+        return next(responses)
+
+    provider.generate_with_tools.side_effect = generate
+
+    client.call_tool.return_value = {
+        "geometry": {"coordinates": [1, 2]},
+        "results": list(range(50)),
+        "summary": {"total": 1000},
+    }
+
+    result = asyncio.run(
+        assistant.ask("Return debris statistics.")
+    )
+
+    reduced = (
+        captured_contents[1][-1]
+        .parts[0]
+        .function_response
+        .response["result"]
+    )
+
+    original = result.tool_results[0].result
+
+    assert "geometry" not in reduced
+    assert len(reduced["results"]) == 20
+    assert reduced["llm_records_truncated"] is True
+    assert reduced["summary"]["total"] == 1000
+
+    assert "geometry" in original
+    assert len(original["results"]) == 50
+
+
+def test_historical_evidence_sent_to_model(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    captured_contents = []
+
+    responses = iter([
+        model_response(calls=[statistics_call()]),
+        model_response(text="Approximately 100 tonnes."),
+        model_response(text="The exact value was 100.12345."),
+    ])
+
+    def generate(contents, tools, **kwargs):
+        captured_contents.append(list(contents))
+        return next(responses)
+
+    provider.generate_with_tools.side_effect = generate
+
+    client.call_tool.return_value = {
+        "total_debris_tonnes": 100.12345,
+    }
+
+    asyncio.run(
+        assistant.ask(
+            "Return debris statistics.",
+            context=context,
+        )
+    )
+
+    result = asyncio.run(
+        assistant.ask(
+            "What was the exact value?",
+            context=context,
+        )
+    )
+
+    current_message = captured_contents[2][-1]
+
+    evidence_text = next(
+        part.text
+        for part in current_message.parts
+        if part.text
+        and part.text.startswith("Historical MCP evidence")
+    )
+
+    evidence = json.loads(
+        evidence_text.split("\n", 1)[1]
+    )
+
+    assert (
+        evidence[0]["tool_results"][0]
+        ["result"]["total_debris_tonnes"]
+        == 100.12345
+    )
+
+    assert result.tool_calls == ()
+    assert result.validation.has_evidence
+    assert client.call_tool.await_count == 1
+
+
+def test_validation_metadata_attached(setup):
+    assistant, provider, client, _ = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="Estimated debris: 100 tonnes."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_debris_tonnes": 100,
+    }
+
+    result = asyncio.run(
+        assistant.ask("Return debris statistics.")
+    )
+
+    assert result.validation is not None
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+    assert not result.validation.requires_clarification
+    assert result.validation.warnings == ()
+
+
+def test_empty_final_response_rejected(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="   ")
+    )
+
+    with pytest.raises(
+        OrchestrationError,
+        match="Assistant response validation failed",
+    ):
+        asyncio.run(
+            assistant.ask("Hello", context=context)
+        )
+
+    assert context.turn_count == 0
+    client.call_tool.assert_not_called()
+
+
+def test_ambiguity_validation_metadata(setup):
+    assistant, provider, client, _ = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[resolve_call("Gaza")]),
+        model_response(text="Which Gaza location?"),
+    ]
+
+    client.call_tool.return_value = {
+        "status": "ambiguous",
+    }
+
+    result = asyncio.run(
+        assistant.ask("How much debris is in Gaza?")
+    )
+
+    assert result.validation.is_valid
+    assert not result.validation.has_evidence
+    assert result.validation.requires_clarification
+
+
+def test_priority_guard_recovery(setup):
+    assistant, provider, client, session = setup
+
+    client.list_tools.return_value = MCP_TOOLS + [
+        {
+            "name": name,
+            "description": "Return priority rankings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": {"type": "integer"},
+                },
+            },
+        }
+        for name in (
+            "get_priority_ranking",
+            "get_locality_priority_comparison",
+        )
+    ]
+
+    wrong_call = ToolCall(
+        name="get_priority_ranking",
+        arguments={"limit": 5},
+    )
+
+    correct_call = ToolCall(
+        name="get_locality_priority_comparison",
+        arguments={"limit": 5},
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[wrong_call]),
+        model_response(calls=[correct_call]),
+        model_response(text="Beit Lahiya: 60.48."),
+    ]
+
+    client.call_tool.return_value = {
+        "results": [
+            {
+                "name_en": "Beit Lahiya",
+                "mean_priority_score": 60.48,
+            }
+        ],
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "ما التجمعات السكانية الأعلى أولوية؟"
+        )
+    )
+
+    assert result.rounds == 3
+    assert len(result.tool_results) == 2
+    assert result.tool_results[0].is_error
+    assert not result.tool_results[1].is_error
+
+    client.call_tool.assert_awaited_once_with(
+        session,
+        "get_locality_priority_comparison",
+        {"limit": 5},
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+
+    assert (
+        "One or more tool executions failed."
+        in result.validation.warnings
+    )
