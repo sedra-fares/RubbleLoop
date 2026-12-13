@@ -503,3 +503,45 @@ class PopulationNearDebrisOutput(ToolOutput):
     sensitivity_method: Literal["all_touched"]
     unit: Literal["people"]
     limitations: list[str]
+
+
+class ClusterFacilityRecord(ToolOutput):
+    name: str | None
+    facility_type: str | None
+    facility_category: str | None
+    distance_m: float = Field(ge=0)
+
+
+class ClusterFacilitySummary(ToolOutput):
+    total_clusters: int = Field(ge=0)
+    total_facilities: int = Field(ge=0)
+    clusters_with_nearby_facilities: int = Field(ge=0)
+    clusters_without_nearby_facilities: int = Field(ge=0)
+    distance_threshold_m: float = Field(gt=0)
+    analysis_crs: Literal["EPSG:32636"]
+
+
+class ClusterFacilityResult(ToolOutput):
+    cluster_id: int = Field(ge=0)
+    debris_cell_count: int = Field(ge=1)
+    nearby_facilities_count: int = Field(ge=0)
+    nearest_facility_distance_m: float | None = Field(ge=0)
+    nearest_facility: ClusterFacilityRecord | None
+    nearby_facilities: list[ClusterFacilityRecord]
+    has_nearby_facilities: bool
+    returned_facilities: int = Field(ge=0)
+    facilities_truncated: bool
+
+
+class ClusterFacilityProximityOutput(ToolOutput):
+    source: str
+    algorithm: Literal["DBSCAN"]
+    eps: float = Field(gt=0)
+    min_samples: int = Field(ge=1)
+    distance_m: float = Field(gt=0)
+    cluster_id: int | None = Field(ge=0)
+    summary: ClusterFacilitySummary
+    total_cluster_facility_matches: int = Field(ge=0)
+    returned_clusters: int = Field(ge=0)
+    results: list[ClusterFacilityResult]
+    limitations: list[str]

@@ -1006,3 +1006,257 @@ def test_population_near_debris_invalid_distance(
         get_population_near_debris(distance_m=distance)
 
     assert population_near_debris_mock == []
+
+
+@pytest.fixture
+def cluster_facility_analysis_mock(monkeypatch):
+    from rubbleloop.mcp_server import analysis_tools
+
+    def facility(name, distance):
+        return {
+            "name": name,
+            "facility_type": "hospital",
+            "facility_category": "healthcare",
+            "distance_m": distance,
+        }
+
+    def cluster(cluster_id, facilities, nearest):
+        return {
+            "cluster_id": cluster_id,
+            "debris_cell_count": 10,
+            "nearby_facilities_count": len(facilities),
+            "nearest_facility_distance_m": nearest["distance_m"],
+            "nearest_facility": nearest,
+            "nearby_facilities": facilities,
+            "has_nearby_facilities": bool(facilities),
+        }
+
+    data = {
+        "summary": {
+            "total_clusters": 3,
+            "total_facilities": 5,
+            "clusters_with_nearby_facilities": 2,
+            "clusters_without_nearby_facilities": 1,
+            "distance_threshold_m": 1000.0,
+            "analysis_crs": "EPSG:32636",
+        },
+        "cluster_facility_proximity": [
+            cluster(
+                2,
+                [facility("Hospital A", 100.0)],
+                facility("Hospital A", 100.0),
+            ),
+            cluster(
+                1,
+                [
+                    facility("Hospital B", 300.0),
+                    facility("Hospital C", 50.0),
+                    facility("Hospital D", 150.0),
+                ],
+                facility("Hospital C", 50.0),
+            ),
+            cluster(
+                3,
+                [],
+                facility("Hospital E", 1500.0),
+            ),
+        ],
+    }
+
+    calls = []
+
+    def mock_analysis(**kwargs):
+        calls.append(kwargs)
+        data["summary"]["distance_threshold_m"] = kwargs["distance_m"]
+        return data
+
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_debris_clusters_facilities",
+        mock_analysis,
+    )
+
+    return analysis_tools, data, calls
+
+
+def test_cluster_facility_default_parameters(
+    cluster_facility_analysis_mock,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert calls[0]["distance_m"] == 1000.0
+    assert calls[0]["eps"] == 250.0
+    assert calls[0]["min_samples"] == 5
+    assert result.returned_clusters == 3
+
+
+def test_cluster_facility_custom_parameters(
+    cluster_facility_analysis_mock,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        distance_m=500,
+        eps=300,
+        min_samples=4,
+    )
+
+    assert calls[0]["distance_m"] == 500
+    assert calls[0]["eps"] == 300
+    assert calls[0]["min_samples"] == 4
+    assert result.distance_m == 500
+
+
+def test_cluster_facility_ranking(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert [r.cluster_id for r in result.results] == [1, 2, 3]
+
+
+def test_cluster_facility_truncation(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        limit=1,
+        facility_limit=2,
+    )
+
+    assert result.returned_clusters == 1
+    assert result.summary.total_clusters == 3
+    assert result.total_cluster_facility_matches == 4
+
+    first = result.results[0]
+
+    assert first.nearby_facilities_count == 3
+    assert first.returned_facilities == 2
+    assert first.facilities_truncated is True
+
+    assert [
+        f.distance_m for f in first.nearby_facilities
+    ] == [50.0, 150.0]
+
+
+def test_cluster_facility_specific_cluster(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        cluster_id=2,
+    )
+
+    assert result.returned_clusters == 1
+    assert result.results[0].cluster_id == 2
+    assert result.results[0].facilities_truncated is False
+
+
+def test_cluster_facility_unknown_cluster(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    with pytest.raises(ValueError, match="not found"):
+        tools.get_cluster_facility_proximity(
+            cluster_id=999,
+        )
+
+
+def test_cluster_facility_nearest_outside_threshold(
+    cluster_facility_analysis_mock,
+):
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity(
+        cluster_id=3,
+    )
+
+    cluster = result.results[0]
+
+    assert cluster.has_nearby_facilities is False
+    assert cluster.nearby_facilities_count == 0
+    assert cluster.nearby_facilities == []
+    assert cluster.nearest_facility_distance_m == 1500.0
+
+
+def test_cluster_facility_empty_analysis(
+    cluster_facility_analysis_mock,
+):
+    tools, data, _ = cluster_facility_analysis_mock
+
+    data["summary"] = {
+        "total_clusters": 0,
+        "total_facilities": 5,
+        "clusters_with_nearby_facilities": 0,
+        "distance_threshold_m": 1000.0,
+    }
+
+    data["cluster_facility_proximity"] = []
+
+    result = tools.get_cluster_facility_proximity()
+
+    assert result.returned_clusters == 0
+    assert result.total_cluster_facility_matches == 0
+    assert result.summary.clusters_without_nearby_facilities == 0
+    assert result.summary.analysis_crs == "EPSG:32636"
+    assert result.results == []
+
+
+def test_cluster_facility_json_serialization(
+    cluster_facility_analysis_mock,
+):
+    import json
+
+    tools, _, _ = cluster_facility_analysis_mock
+
+    result = tools.get_cluster_facility_proximity()
+    payload = result.model_dump(mode="json")
+
+    json.dumps(payload, allow_nan=False)
+
+    assert "geometry" not in payload
+    assert payload["algorithm"] == "DBSCAN"
+    assert payload["limitations"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"distance_m": 0},
+        {"distance_m": -100},
+        {"distance_m": True},
+        {"distance_m": float("nan")},
+        {"distance_m": float("inf")},
+        {"distance_m": "1000"},
+        {"eps": 0},
+        {"eps": -250},
+        {"eps": True},
+        {"eps": float("inf")},
+        {"min_samples": 0},
+        {"min_samples": 2.5},
+        {"min_samples": True},
+        {"cluster_id": -1},
+        {"cluster_id": True},
+        {"limit": 0},
+        {"limit": 101},
+        {"facility_limit": 0},
+        {"facility_limit": 101},
+    ],
+)
+def test_cluster_facility_invalid_arguments(
+    cluster_facility_analysis_mock,
+    kwargs,
+):
+    tools, _, calls = cluster_facility_analysis_mock
+
+    with pytest.raises(ValueError):
+        tools.get_cluster_facility_proximity(**kwargs)
+
+    assert calls == []

@@ -26,7 +26,7 @@ async def check_tool_contracts():
                 tool.name: tool for tool in response.tools
             }
 
-            assert len(tools) == 17
+            assert len(tools) == 18
 
             for name, tool in tools.items():
                 assert tool.description, name
@@ -43,6 +43,8 @@ async def check_tool_contracts():
                 ("get_priority_ranking", "limit", 1, 100),
                 ("get_features_by_area", "limit", 1, 100),
                 ("get_locality_population", "year", 2017, 2026),
+                ("get_cluster_facility_proximity", "limit", 1, 100),
+("get_cluster_facility_proximity", "facility_limit", 1, 100),
             ]
 
             for name, field, minimum, maximum in constraints:
@@ -57,6 +59,8 @@ async def check_tool_contracts():
                 ("find_nearby_features", "distance_m"),
                 ("get_road_damage", "distance_m"),
                 ("get_population_near_debris", "distance_m"),
+                ("get_cluster_facility_proximity", "distance_m"),
+("get_cluster_facility_proximity", "eps"),
             ]
 
             for name, field in positive_fields:
@@ -66,6 +70,16 @@ async def check_tool_contracts():
             prop = tools["get_debris_clusters"].input_schema[
                 "properties"
             ]["min_samples"]
+            cluster_properties = tools[
+    "get_cluster_facility_proximity"
+            ].input_schema["properties"]
+
+            assert cluster_properties["min_samples"]["minimum"] == 1
+
+            assert any(
+    item.get("minimum") == 0
+    for item in cluster_properties["cluster_id"]["anyOf"]
+)
 
             assert prop["minimum"] == 1
 
@@ -135,6 +149,22 @@ INVALID_REQUESTS = [
 ("get_population_near_debris", {"distance_m": -100}),
 ("get_population_near_debris", {"distance_m": True}),
 ("get_population_near_debris", {"distance_m": "100"}),
+
+("get_cluster_facility_proximity", {"distance_m": 0}),
+("get_cluster_facility_proximity", {"distance_m": -100}),
+("get_cluster_facility_proximity", {"distance_m": True}),
+("get_cluster_facility_proximity", {"distance_m": "1000"}),
+("get_cluster_facility_proximity", {"eps": 0}),
+("get_cluster_facility_proximity", {"eps": -250}),
+("get_cluster_facility_proximity", {"min_samples": 0}),
+("get_cluster_facility_proximity", {"min_samples": 2.5}),
+("get_cluster_facility_proximity", {"cluster_id": -1}),
+("get_cluster_facility_proximity", {"cluster_id": True}),
+("get_cluster_facility_proximity", {"limit": 0}),
+("get_cluster_facility_proximity", {"limit": 101}),
+("get_cluster_facility_proximity", {"facility_limit": 0}),
+("get_cluster_facility_proximity", {"facility_limit": 101}),
+
 ]
 
 

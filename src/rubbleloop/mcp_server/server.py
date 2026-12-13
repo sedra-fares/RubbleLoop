@@ -15,6 +15,7 @@ from rubbleloop.mcp_server.analysis_tools import (
     get_priority_ranking,
     get_residential_debris_exposure,
     get_population_near_debris,
+    get_cluster_facility_proximity,
 )
 
 from rubbleloop.mcp_server.geographic_tools import (
@@ -43,6 +44,7 @@ mcp.tool()(get_debris_statistics)
 mcp.tool()(get_debris_by_area)
 mcp.tool()(get_building_damage)
 mcp.tool()(get_debris_clusters)
+mcp.tool()(get_cluster_facility_proximity)
 mcp.tool()(find_nearby_features)
 mcp.tool()(get_road_damage)
 mcp.tool()(get_residential_exposure)

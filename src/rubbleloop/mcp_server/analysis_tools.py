@@ -8,6 +8,13 @@ from rubbleloop.mcp_server.schemas import (
     RoadDamageOutput,
     NearbyFeaturesOutput,
 )
+from rubbleloop.analysis.debris_clusters_facilities import (
+    analyze_debris_clusters_facilities,
+)
+
+from rubbleloop.mcp_server.schemas import (
+    ClusterFacilityProximityOutput,
+)
 from rubbleloop.analysis.population_near_debris import (
     analyze_population_near_debris,
 )
@@ -788,6 +795,174 @@ def get_population_near_debris(
                 "The buffered area is not explicitly clipped to Gaza's administrative boundary.",
                 "Results cover the study area rather than individual localities or neighborhoods.",
                 "Proximity to debris does not establish actual health risk or safe removal conditions.",
+            ],
+        })
+    )
+
+def get_cluster_facility_proximity(
+    distance_m: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 1000.0,
+    eps: Annotated[
+        float,
+        Field(gt=0, allow_inf_nan=False, strict=True),
+    ] = 250.0,
+    min_samples: Annotated[
+        int,
+        Field(ge=1, strict=True),
+    ] = 5,
+    cluster_id: Annotated[
+        int,
+        Field(ge=0, strict=True),
+    ] | None = None,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=100, strict=True),
+    ] = 10,
+    facility_limit: Annotated[
+        int,
+        Field(ge=1, le=100, strict=True),
+    ] = 10,
+) -> ClusterFacilityProximityOutput:
+    """
+    Identify critical facility points near DBSCAN debris clusters.
+
+    Distances and eps are measured in meters.
+    Clusters are ranked by nearby facility count.
+    Facilities within each cluster are sorted by distance.
+
+    Provide cluster_id to inspect a specific cluster generated
+    using the same eps and min_samples parameters.
+
+    Returned records are limited while full analysis counts
+    are preserved.
+    """
+
+    for name, value in (
+        ("distance_m", distance_m),
+        ("eps", eps),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not np.isfinite(value)
+            or value <= 0
+        ):
+            raise ValueError(
+                f"{name} must be a positive finite number."
+            )
+
+    if type(min_samples) is not int or min_samples < 1:
+        raise ValueError(
+            "min_samples must be a positive integer."
+        )
+
+    if cluster_id is not None and (
+        type(cluster_id) is not int or cluster_id < 0
+    ):
+        raise ValueError(
+            "cluster_id must be a non-negative integer."
+        )
+
+    for name, value in (
+        ("limit", limit),
+        ("facility_limit", facility_limit),
+    ):
+        if type(value) is not int or not 1 <= value <= 100:
+            raise ValueError(
+                f"{name} must be an integer between 1 and 100."
+            )
+
+    analysis = analyze_debris_clusters_facilities(
+        repository_root=PROJECT_ROOT,
+        distance_m=distance_m,
+        eps=eps,
+        min_samples=min_samples,
+    )
+
+    summary = dict(analysis["summary"])
+    clusters = analysis["cluster_facility_proximity"]
+
+    # Normalize the empty-cluster summary.
+    summary.setdefault(
+        "clusters_without_nearby_facilities",
+        summary["total_clusters"]
+        - summary["clusters_with_nearby_facilities"],
+    )
+
+    summary.setdefault("analysis_crs", "EPSG:32636")
+
+    total_matches = sum(
+        cluster["nearby_facilities_count"]
+        for cluster in clusters
+    )
+
+    if cluster_id is not None:
+        selected = [
+            cluster
+            for cluster in clusters
+            if cluster["cluster_id"] == cluster_id
+        ]
+
+        if not selected:
+            raise ValueError(
+                f"Cluster {cluster_id} was not found "
+                "for the specified DBSCAN parameters."
+            )
+    else:
+        selected = sorted(
+            clusters,
+            key=lambda cluster: (
+                -cluster["nearby_facilities_count"],
+                cluster["cluster_id"],
+            ),
+        )[:limit]
+
+    results = []
+
+    for cluster in selected:
+        facilities = sorted(
+            cluster["nearby_facilities"],
+            key=lambda facility: facility["distance_m"],
+        )
+
+        returned = facilities[:facility_limit]
+
+        results.append({
+            **cluster,
+            "nearby_facilities": returned,
+            "returned_facilities": len(returned),
+            "facilities_truncated": (
+                len(facilities) > len(returned)
+            ),
+        })
+
+    return ClusterFacilityProximityOutput.model_validate(
+        _json_safe({
+            "source": "UNEP July 2025 and OSM critical facility points",
+            "algorithm": "DBSCAN",
+            "eps": eps,
+            "min_samples": min_samples,
+            "distance_m": distance_m,
+            "cluster_id": cluster_id,
+            "summary": summary,
+            "total_cluster_facility_matches": total_matches,
+            "returned_clusters": len(results),
+            "results": results,
+            "limitations": [
+                "Only critical facility point features are included.",
+                "DBSCAN clusters include debris cells with unknown or zero quantities.",
+                "Clusters represent spatial groupings of cells, not necessarily high debris quantities.",
+                "DBSCAN noise cells are excluded.",
+                "The same facility may occur near multiple clusters.",
+                "Total cluster-facility matches are not unique facility counts.",
+                "Distances are measured between facility points and dissolved cluster geometries.",
+                "The nearest facility may be outside the requested proximity threshold.",
+                "Cluster identifiers depend on the clustering parameters and input dataset.",
+                "Facility names and classifications may be missing.",
+                "Returned records may be truncated while summary counts cover the full analysis.",
+                "Proximity does not establish facility damage, operational status, or safe removal conditions.",
             ],
         })
     )

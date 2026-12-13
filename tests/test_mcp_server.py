@@ -64,7 +64,8 @@ async def _check_mcp_protocol():
             assert "get_features_by_area" in tool_names
             assert "get_residential_debris_exposure" in tool_names
             assert "get_population_near_debris" in tool_names
-            assert len(tool_names) == 17
+            assert "get_cluster_facility_proximity" in tool_names
+            assert len(tool_names) == 18
 
             result = await session.call_tool(
                 "health_check",
@@ -125,6 +126,14 @@ async def _check_spatial_tool_execution():
                 ("get_priority_ranking", {"limit": 3}),
                 ("get_residential_debris_exposure", {"limit": 3}),
                 ("get_population_near_debris", {"distance_m": 100}),
+                (
+    "get_cluster_facility_proximity",
+    {
+        "distance_m": 1000,
+        "limit": 3,
+        "facility_limit": 3,
+    },
+),
             ]
 
             for tool_name, arguments in calls:
