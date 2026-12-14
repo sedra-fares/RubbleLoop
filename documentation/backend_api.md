@@ -352,3 +352,87 @@ require restricted datasets.
 - MCP and LLM assistant integration.
 - Streamlit frontend integration.
 - Analysis result caching and performance optimization.
+
+
+## AI Assistant API
+
+The backend integrates the public LLM assistant service
+implemented in LLM-004.
+
+The assistant uses Gemini and the existing MCP tools to
+answer natural-language questions about spatial datasets
+and reconstruction analysis.
+
+### Configuration
+
+Create a local `.env` file using `.env.example`.
+
+Configure `LLM_PROVIDER`, `GEMINI_MODEL`, and
+`GEMINI_API_KEY`.
+
+Never commit real API credentials.
+
+### Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/assistant/health` | Local initialization status |
+| POST | `/assistant/ask` | Submit an assistant question |
+| POST | `/assistant/sessions/{session_id}/reset` | Reset conversation history |
+| DELETE | `/assistant/sessions/{session_id}` | Delete conversation session |
+
+### Request Example
+
+```json
+{
+  "question": "How much debris is in Jabalia?"
+}
+```
+
+For follow-up questions, include the session identifier
+returned by the previous successful request.
+
+### Error Handling
+
+The API preserves the structured AssistantResponse contract
+and maps assistant errors to appropriate HTTP status codes.
+
+| Error | HTTP status |
+|---|---|
+| Invalid question | 422 |
+| Invalid session | 404 |
+| Session limit | 503 |
+| Rate limit | 429 |
+| Timeout | 504 |
+| Service unavailable | 503 |
+| Processing limit | 422 |
+| Configuration error | 503 |
+| Internal error | 500 |
+
+### Architecture
+
+Frontend -> FastAPI -> AssistantService -> Gemini and MCP
+-> Spatial Analysis -> Processed Data
+
+One assistant service is reused per backend process.
+
+Conversation sessions are stored in memory.
+
+### Limitations
+
+- Assistant health reports local initialization only.
+- Gemini connectivity and quota availability are external.
+- Conversations are lost when the backend restarts.
+- Session authentication and ownership are not implemented.
+- The current integration is intended for local development.
+- AI answers support exploratory decision-making and do not
+  certify operational safety or current field conditions.
+
+### Testing
+
+```powershell
+python -m pytest tests/test_backend_assistant.py -v
+```
+
+Automated backend assistant tests use simulated responses
+without consuming Gemini API quota.
