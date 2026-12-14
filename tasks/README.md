@@ -44,6 +44,7 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [BE-002 — Spatial Data APIs & GeoJSON](phase_03_mcp_llm_backend/BE-002-spatial-data-apis.md)
 - [BE-003 — Geographic Filters & Area Selection APIs](phase_03_mcp_llm_backend/BE-003-geographic-filters.md)
 - [BE-004 — Statistics, Hotspots & Priority APIs](phase_03_mcp_llm_backend/BE-004-statistics-hotspots-priority.md)
+- [BE-005 — LLM & MCP Backend Integration](phase_03_mcp_llm_backend/BE-005-llm-mcp-integration.md)
 
 ## Phase 04 — Frontend
 
