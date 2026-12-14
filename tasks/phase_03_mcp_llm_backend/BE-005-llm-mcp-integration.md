@@ -6,7 +6,7 @@
 - Branch: `task/BE-005-llm-mcp-integration`
 - Date: 2026-12-14
 - Status: Implementation and local validation complete.
-- Pull request: Pending.
+- Pull request: https://github.com/sedra-fares/RubbleLoop/pull/49.
 
 ## Objective
 
