@@ -67,6 +67,8 @@ Query parameters:
 
 - `limit`: Integer between 1 and 5,000.
 - Default limit: 500.
+- `offset`: Nonnegative number of matching features to skip (default 0).
+  Pages are ordered by native feature ID after filtering.
 - `bbox`: west,south,east,north.
 
 Layers with more than 20,000 features require a
@@ -87,9 +89,10 @@ before presenting results as complete.
 Bounding box filtering selects features without
 clipping their geometries.
 
-The response limit does not guarantee a corresponding
-limit on source data reads. Pagination and additional
-performance improvements remain future work.
+`truncated` indicates whether further matching features remain after
+`offset + limit`. `matched_count` is the count before pagination.
+The response limit does not guarantee a corresponding limit on
+source data reads. Pages assume an unchanged dataset during retrieval.
 
 ## Missing Values
 

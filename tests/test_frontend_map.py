@@ -11,6 +11,7 @@ from frontend.map_view import (
     debris_color,
     feature_color,
     feature_query,
+    load_map_collection,
     prepare_features,
     BUILDING_DAMAGE,
 )
@@ -227,3 +228,80 @@ def test_add_empty_spatial_layer():
         "Debris Estimates",
         {"features": []},
     ) is False
+
+
+@pytest.fixture
+def paged_map(monkeypatch):
+    def install(pages):
+        calls = []
+        responses = iter(pages)
+
+        def get(base_url, path, params):
+            calls.append((base_url, path, dict(params)))
+            return next(responses)
+
+        monkeypatch.setattr("frontend.map_view.cached_get", get)
+        monkeypatch.setattr("frontend.map_view.DEBRIS_PAGE_SIZE", 2)
+        return calls
+
+    return install
+
+
+def map_page(ids, total, truncated):
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {"id": str(fid), "geometry": {"type": "Point", "coordinates": [34.4, 31.5]}}
+            for fid in ids
+        ],
+        "feature_count": len(ids), "matched_count": total, "truncated": truncated,
+    }
+
+
+@pytest.mark.parametrize("filters", [
+    {"bbox": "34.2,31.2,34.6,31.6"},
+    {"area_type": "governorate", "area_code": "2455"},
+])
+def test_all_debris_paging(paged_map, filters):
+    calls = paged_map([map_page([1, 2], 3, True), map_page([3], 3, False)])
+    result = load_map_collection("http://api", "unep_debris_gaza", {"limit": 1, **filters}, True)
+    assert [f["id"] for f in result["features"]] == ["1", "2", "3"]
+    assert result["feature_count"] == result["matched_count"] == 3
+    assert result["truncated"] is False
+    assert [params for _, _, params in calls] == [
+        {**filters, "limit": 2, "offset": 0},
+        {**filters, "limit": 2, "offset": 2},
+    ]
+
+
+@pytest.mark.parametrize("layer, all_debris", [
+    ("unep_debris_gaza", False), ("unosat_buildings_gaza", True),
+])
+def test_limited_layers_unchanged(paged_map, layer, all_debris):
+    page = map_page([1], 3, True)
+    calls = paged_map([page])
+    params = {"limit": 1, "bbox": "34.2,31.2,34.6,31.6"}
+    assert load_map_collection("http://api", layer, params, all_debris) == page
+    assert calls == [("http://api", f"/layers/{layer}/features", params)]
+
+
+def test_all_debris_empty(paged_map):
+    paged_map([map_page([], 0, False)])
+    result = load_map_collection("http://api", "unep_debris_gaza", {"limit": 1}, True)
+    assert result["features"] == []
+    assert result["truncated"] is False
+
+
+@pytest.mark.parametrize("pages", [
+    [map_page([1], 2, False)],
+    [map_page([1], 2, True), map_page([1], 2, False)],
+    [map_page([1], 2, True), map_page([2], 3, True)],
+    [map_page([], 2, True)],
+    [map_page([1], 1, True)],
+    [{**map_page([1], 1, False), "feature_count": 2}],
+    [{**map_page([1], 1, False), "features": [{"id": "1", "geometry": None}]}],
+])
+def test_all_debris_rejects_invalid_pages(paged_map, pages):
+    paged_map(pages)
+    with pytest.raises(ValueError):
+        load_map_collection("http://api", "unep_debris_gaza", {"limit": 1}, True)
