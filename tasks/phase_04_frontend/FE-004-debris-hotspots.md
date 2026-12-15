@@ -122,4 +122,4 @@ Manual validation covered:
 
 ## Pull Request
 
-To be updated after pull request creation.
+- [PR #52 — FE-004 Debris Hotspots and Complete Debris Visualization](https://github.com/sedra-fares/RubbleLoop/pull/52)
