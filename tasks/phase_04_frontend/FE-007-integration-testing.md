@@ -125,3 +125,7 @@ automated regression suite completed without failures.
 
 FE-001 through FE-007 are implemented and locally validated.
 The frontend phase is ready for final team review and demonstration.
+
+## Pull Request
+
+- [PR #55 — FE-007 Frontend Integration & Final Testing](https://github.com/sedra-fares/RubbleLoop/pull/55) (Merged).
