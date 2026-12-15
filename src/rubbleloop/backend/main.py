@@ -25,6 +25,8 @@ from pyproj import Transformer
 
 from typing import Literal
 
+from datetime import date
+
 from rubbleloop.backend.areas import (
     router as areas_router,
     resolve_area_geometry,
@@ -42,6 +44,15 @@ app = FastAPI(
 app.include_router(areas_router)
 app.include_router(analysis_router)
 app.include_router(assistant_router)
+
+def _serialize_spatial_attribute(value):
+    """Convert temporal spatial attributes into JSON-compatible values."""
+    if isinstance(value, date):
+        return value.isoformat()
+
+    raise TypeError(
+        f"Object of type {type(value).__name__} is not JSON serializable"
+    )
 
 @app.get("/")
 def root():
@@ -244,11 +255,12 @@ def get_layer_features(
         gdf = gdf.to_crs("EPSG:4326")
 
         result = json.loads(
-            gdf.to_json(
-                na="null",
-                drop_id=False,
-            )
-        )
+    gdf.to_json(
+        na="null",
+        drop_id=False,
+        default=_serialize_spatial_attribute,
+    )
+)
 
         return {
             "type": "FeatureCollection",

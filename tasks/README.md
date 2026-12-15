@@ -49,3 +49,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 ## Phase 04 — Frontend
 
 - [FE-001 — Streamlit Application Foundation](phase_04_frontend/FE-001-streamlit-foundation.md)
+- [FE-002 — Interactive Map & Geographic Filters](phase_04_frontend/FE-002-interactive-map.md)

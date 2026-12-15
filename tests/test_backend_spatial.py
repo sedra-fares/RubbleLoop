@@ -281,3 +281,48 @@ def test_missing_vector_dataset(spatial_data, monkeypatch):
     response = client.get(FEATURES_URL)
 
     assert response.status_code == 503
+
+
+def test_geojson_timestamp_serialization():
+    import json
+
+    import geopandas as gpd
+    import pandas as pd
+    from shapely.geometry import Point
+
+    from rubbleloop.backend.main import (
+        _serialize_spatial_attribute,
+    )
+
+    gdf = gpd.GeoDataFrame(
+        {
+            "created_date": [
+                pd.Timestamp("2025-07-01"),
+                pd.NaT,
+            ],
+            "value": [10, 20],
+        },
+        geometry=[
+            Point(34.4, 31.5),
+            Point(34.5, 31.6),
+        ],
+        crs="EPSG:4326",
+    )
+
+    result = json.loads(
+        gdf.to_json(
+            na="null",
+            drop_id=False,
+            default=_serialize_spatial_attribute,
+        )
+    )
+
+    features = result["features"]
+
+    assert features[0]["properties"]["created_date"] == (
+        "2025-07-01T00:00:00"
+    )
+
+    assert features[1]["properties"]["created_date"] is None
+    assert features[0]["properties"]["value"] == 10
+    assert features[1]["properties"]["value"] == 20
