@@ -350,11 +350,12 @@ Run:
 The API tests use mocked analysis functions and do not
 require restricted datasets.
 
-## Future Integration
+## Integration Status
 
-- MCP and LLM assistant integration.
-- Streamlit frontend integration.
-- Analysis result caching and performance optimization.
+- MCP and LLM assistant integration is implemented (BE-005).
+- The six Streamlit modules are implemented (FE-001 through FE-006).
+- Further analysis-result caching and performance optimization remain possible.
+- See the [integration checklist](frontend.md#integration-validation-fe-007) for local validation.
 
 
 ## AI Assistant API

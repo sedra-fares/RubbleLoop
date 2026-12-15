@@ -34,6 +34,11 @@ Default backend URL: http://127.0.0.1:8000
 - `frontend/app.py`: Main Streamlit application and navigation.
 - `frontend/api_client.py`: Shared HTTP client and error handling.
 - `frontend/__init__.py`: Frontend package initialization.
+- `frontend/map_view.py`: Interactive geographic maps and layers.
+- `frontend/statistics_view.py`: Spatial statistics and charts.
+- `frontend/hotspots_view.py`: DBSCAN cluster visualization.
+- `frontend/priority_view.py`: Residential priority map and ranking.
+- `frontend/assistant_view.py`: AI chat and conversation controls.
 
 ## Backend Configuration
 
@@ -68,8 +73,9 @@ The Interactive Map module is implemented in FE-002.
 The Spatial Statistics module is implemented in FE-003.
 The Debris Hotspots module is implemented in FE-004.
 
-The remaining modules have navigation placeholders
-and will be implemented in subsequent tasks.
+The Priority Analysis module is implemented in FE-005.
+The AI Assistant module is implemented in FE-006.
+All six navigation modules are implemented.
 
 ## Testing
 
@@ -220,8 +226,8 @@ spatial analysis results through the Streamlit interface.
 - The frontend retrieves existing analysis results through
   the shared API client.
 - Only the selected statistics category is requested.
-- Streamlit native charts are used without introducing
-  additional visualization dependencies.
+- Fixed-axis Vega-Lite charts are rendered through Streamlit without
+  introducing additional visualization dependencies.
 - Statistics are independent of interactive map feature limits.
 
 ### Limitations
@@ -313,3 +319,49 @@ Run focused tests:
 Run focused tests:
 
     python -m pytest tests/test_frontend_assistant.py tests/test_frontend_api.py tests/test_backend_assistant.py -q
+
+## Integration Validation (FE-007)
+
+With the FastAPI server running and the approved local data available, run
+from the repository root:
+
+    python -m scripts.check_integration
+
+The checker uses the shared frontend API client and the existing hotspot
+and priority geometry joins. It verifies health, required vector layers,
+geographic filter responses, limited feature collections, invalid-limit
+handling, statistics consistency, complete debris pagination and source-ID
+matching, residential priority geometry matching, and assistant readiness.
+Checks use configured data rather than fixed snapshot counts. It does not
+write datasets, start servers, or send an LLM question. Exit codes: 0 = checks
+passed and assistant locally ready; 1 = integration check failed; 2 = spatial
+checks passed but assistant locally unavailable. Local readiness does not
+verify provider credentials, connectivity or quota.
+
+Run the synthetic checker tests independently of the live server:
+
+    python -m pytest tests/test_frontend_integration.py -q
+
+Then run the existing full regression suite. The GitHub Actions workflow
+uses synthetic fixtures; it does not replace local data or browser testing.
+
+### Manual browser and provider checklist
+
+- Overview: verify connection status, API version and layer availability.
+- Interactive Map: select a governorate/locality and, where available, a
+  neighborhood; toggle layers; compare full debris with limited display;
+  verify the returned/matching counts and legends.
+- Spatial Statistics: open all four categories, check charts and tables,
+  and verify scrolling does not rescale charts.
+- Debris Hotspots: run default and alternative DBSCAN parameters; inspect
+  cluster tooltips, select a cluster, and toggle noise cells.
+- Priority Analysis: select a ranked area, toggle selected-only display,
+  compare map tooltips with the ranking and score breakdown.
+- AI Assistant: ask an English question, a follow-up, and an Arabic question
+  in a new conversation; inspect answer metadata and compare with the
+  configured data or direct analysis. Live questions consume provider quota.
+- Navigate between modules; confirm no unexpected errors or repeated chat
+  requests. Restart the backend as needed and verify connection recovery.
+
+The checklist is a test plan, not a claim that every check has passed.
+The application is not an authenticated production service.
