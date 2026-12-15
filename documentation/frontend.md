@@ -65,6 +65,9 @@ The Overview module is implemented in FE-001.
 
 The Interactive Map module is implemented in FE-002.
 
+The Spatial Statistics module is implemented in FE-003.
+The Debris Hotspots module is implemented in FE-004.
+
 The remaining modules have navigation placeholders
 and will be implemented in subsequent tasks.
 
@@ -146,10 +149,16 @@ Road damage colors use the approved
 
 ### Performance and Limitations
 
-The default displayed feature limit is 1,000
-features per layer.
-
+The default displayed feature limit is 1,000 features per limited layer.
 Users can select limits between 100 and 5,000.
+
+The **Show all matching debris cells** option is enabled by default and
+uses the backend offset pagination to retrieve every matching UNEP debris
+cell in pages of at most 5,000. It preserves the selected geographic
+filter (or Gaza boundary bounding box), checks page counts and source IDs,
+and rejects incomplete results. Turning the option off restores the
+selected limit for debris. Other layers always retain their selected limit.
+Paging assumes stable source data. Full debris rendering may take longer.
 
 Limited results are explicitly identified and
 must not be interpreted as complete datasets.
@@ -232,3 +241,24 @@ Run:
 ```sh
 python -m pytest tests/test_frontend_statistics.py -v
 ```
+
+## Debris Hotspots (FE-004)
+
+- Run existing DBSCAN analysis through GET `/analysis/hotspots`.
+- Default parameters: eps 250 metres (configured EPSG:32636), min_samples 5.
+- UI bounds: 1–2,000 metres and 1–100 samples, for interactive use.
+- Retrieve all debris geometries in pages of at most 5,000 through
+  `/layers/unep_debris_gaza/features`, using offset and native FID joins.
+- Show summary metrics, cluster selection, optional noise display, map
+  tooltips, ranked top-ten known debris chart and detailed cluster table.
+- Store the last successful analysis in session state; rerun explicitly
+  to refresh. No DBSCAN calculations run in the frontend.
+- Cluster colors may repeat; gray denotes noise. Clusters are based on
+  centroid proximity, not debris quantity or safety. Unknown-only
+  cluster totals are shown as N/A rather than zero.
+- Results cover the configured dataset, not the geographic selection
+  on the Interactive Map. Geometry paging assumes stable source data.
+
+Run focused tests:
+
+    python -m pytest tests/test_frontend_hotspots.py tests/test_backend_spatial.py tests/test_backend_analysis.py -v

@@ -49,6 +49,8 @@ DEBRIS_LEGEND = [
 
 
 UNKNOWN_COLOR = "#9ca3af"
+DEBRIS_LAYER = "unep_debris_gaza"
+DEBRIS_PAGE_SIZE = 5000
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -141,6 +143,58 @@ def feature_query(limit, bbox, area_type=None, area_code=None):
         "limit": limit,
         "bbox": ",".join(str(value) for value in bbox),
     }
+
+
+def load_map_collection(base_url, layer_name, params, show_all_debris=False):
+    """Fetch a limited layer or all matching debris cells in bounded pages."""
+
+    path = f"/layers/{layer_name}/features"
+    if layer_name != DEBRIS_LAYER or not show_all_debris:
+        return cached_get(base_url, path, params)
+
+    features = []
+    seen = set()
+    total = None
+    while True:
+        page = cached_get(
+            base_url, path,
+            {**params, "limit": DEBRIS_PAGE_SIZE, "offset": len(features)},
+        )
+        if not isinstance(page, dict) or page.get("type") != "FeatureCollection":
+            raise ValueError("Unexpected debris feature response.")
+        batch = page.get("features")
+        count = page.get("matched_count")
+        if (
+            not isinstance(batch, list)
+            or type(count) is not int or count < 0
+            or page.get("feature_count") != len(batch)
+            or len(batch) > DEBRIS_PAGE_SIZE
+        ):
+            raise ValueError("Invalid debris feature page.")
+        if total is None:
+            total = count
+        if count != total or len(features) + len(batch) > total:
+            raise ValueError("Debris data changed during retrieval. Refresh map data.")
+        for feature in batch:
+            if not isinstance(feature, dict) or feature.get("id") is None or not feature.get("geometry"):
+                raise ValueError("Missing debris source ID or geometry.")
+            source_id = str(feature["id"])
+            if source_id in seen:
+                raise ValueError("Duplicate debris source ID. Refresh map data.")
+            seen.add(source_id)
+        features.extend(batch)
+        remaining = len(features) < total
+        if page.get("truncated") is not remaining or (remaining and not batch):
+            raise ValueError("Incomplete debris feature response. Refresh map data.")
+        if not remaining:
+            return {
+                "type": "FeatureCollection",
+                "layer_name": layer_name,
+                "features": features,
+                "feature_count": len(features),
+                "matched_count": total,
+                "truncated": False,
+            }
 
 
 def feature_description(layer_name, feature):
@@ -422,8 +476,16 @@ def show_interactive_map(client, connected, layer_labels):
         key="map_selected_layers",
     )
 
+    show_all_debris = st.checkbox(
+        "Show all matching debris cells",
+        value=True,
+        disabled=DEBRIS_LAYER not in selected_layers,
+        key="map_show_all_debris",
+        help="Retrieve every matching debris cell in pages of up to 5,000. Other layers keep their selected feature limit.",
+    )
+
     limit = st.select_slider(
-        "Maximum displayed features per layer",
+        "Maximum displayed features per limited layer",
         options=[100, 250, 500, 1000, 2000, 5000],
         value=1000,
     )
@@ -431,7 +493,8 @@ def show_interactive_map(client, connected, layer_labels):
     st.caption(
         "Feature limits improve browser performance. "
         "Displayed features may represent only part "
-        "of the matching dataset."
+        "of the matching dataset. When enabled, all matching debris "
+        "cells are retrieved separately using pagination."
     )
 
     map_object = folium.Map(
@@ -439,6 +502,7 @@ def show_interactive_map(client, connected, layer_labels):
         zoom_start=10,
         tiles="OpenStreetMap",
         control_scale=True,
+        prefer_canvas=True,
     )
 
     try:
@@ -517,10 +581,8 @@ def show_interactive_map(client, connected, layer_labels):
             )
 
             try:
-                collection = cached_get(
-                    base_url,
-                    f"/layers/{layer_name}/features",
-                    params,
+                collection = load_map_collection(
+                    base_url, layer_name, params, show_all_debris,
                 )
 
                 added = add_spatial_layer(
@@ -548,7 +610,7 @@ def show_interactive_map(client, connected, layer_labels):
                     }
                 )
 
-            except APIError as error:
+            except (APIError, ValueError) as error:
                 st.warning(f"{label}: {error}")
 
     folium.LayerControl(

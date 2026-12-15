@@ -326,3 +326,19 @@ def test_geojson_timestamp_serialization():
     assert features[1]["properties"]["created_date"] is None
     assert features[0]["properties"]["value"] == 10
     assert features[1]["properties"]["value"] == 20
+
+def test_feature_pagination(spatial_data):
+    first = client.get(FEATURES_URL, params={"limit": 2}).json()
+    second = client.get(FEATURES_URL, params={"limit": 2, "offset": 2}).json()
+    end = client.get(FEATURES_URL, params={"limit": 2, "offset": 3}).json()
+    assert [f["id"] for f in first["features"] + second["features"]] == ["0", "1", "2"]
+    assert first["truncated"] is True
+    assert second["matched_count"] == 3
+    assert second["feature_count"] == 1
+    assert second["truncated"] is False
+    assert end["features"] == []
+    assert end["truncated"] is False
+
+
+def test_negative_offset(spatial_data):
+    assert client.get(FEATURES_URL, params={"offset": -1}).status_code == 422

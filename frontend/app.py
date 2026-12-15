@@ -5,6 +5,7 @@ import streamlit as st
 from frontend.api_client import APIClient, APIError
 from frontend.map_view import show_interactive_map
 from frontend.statistics_view import show_statistics
+from frontend.hotspots_view import show_hotspots
 
 
 st.set_page_config(
@@ -278,10 +279,13 @@ elif page == "Spatial Statistics":
         )
 
 elif page == "Debris Hotspots":
-    show_pending_module(
-        "Debris Hotspots",
-        "Spatial clustering and hotspot exploration.",
-    )
+    if connected:
+        show_hotspots(client)
+    else:
+        st.error(
+            "The backend is unavailable. "
+            "Start the FastAPI server and refresh the connection."
+        )
 
 elif page == "Priority Analysis":
     show_pending_module(

@@ -142,6 +142,7 @@ def get_layer_features(
         default=None,
         min_length=1,
     ),
+    offset: int = Query(default=0, ge=0),
 ):
     """Return spatial features as WGS84 GeoJSON."""
 
@@ -249,18 +250,18 @@ def get_layer_features(
 
         matched_count = len(gdf)
 
-        gdf = gdf.head(limit).copy()
+        gdf = gdf.sort_index().iloc[offset:offset + limit].copy()
 
         gdf.geometry = gdf.geometry.force_2d()
         gdf = gdf.to_crs("EPSG:4326")
 
         result = json.loads(
-    gdf.to_json(
-        na="null",
-        drop_id=False,
-        default=_serialize_spatial_attribute,
-    )
-)
+            gdf.to_json(
+                na="null",
+                drop_id=False,
+                default=_serialize_spatial_attribute,
+            )
+        )
 
         return {
             "type": "FeatureCollection",
@@ -268,7 +269,7 @@ def get_layer_features(
             "layer_name": layer_name,
             "feature_count": len(result["features"]),
             "matched_count": matched_count,
-            "truncated": matched_count > limit,
+            "truncated": matched_count > offset + limit,
         }
 
     except HTTPException:
