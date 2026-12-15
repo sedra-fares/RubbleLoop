@@ -74,3 +74,7 @@ The combined frontend and backend regression tests completed successfully.
 
 - Existing spatial analysis outputs and configured OSM, UNOSAT, UNEP,
   and WorldPop datasets; OpenStreetMap basemap.
+
+## Pull Request
+
+- [PR #53 — FE-005 Priority Analysis](https://github.com/sedra-fares/RubbleLoop/pull/53) (Merged).

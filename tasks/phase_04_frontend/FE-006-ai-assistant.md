@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented and locally validated. Ready for pull request and integration.
+Implemented, locally validated, and merged into main.
 
 ## Objective
 
@@ -84,3 +84,7 @@ The new automated tests use simulated responses and do not consume Gemini quota.
 - Backend session ownership/authentication is not implemented.
 - Reported validation is not independent factual verification.
 - Answers depend on configured data and do not certify operational safety.
+
+## Pull Request
+
+- [PR #54 — FE-006 AI Assistant](https://github.com/sedra-fares/RubbleLoop/pull/54) (Merged).
