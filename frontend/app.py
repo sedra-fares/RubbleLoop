@@ -7,6 +7,7 @@ from frontend.map_view import show_interactive_map
 from frontend.statistics_view import show_statistics
 from frontend.hotspots_view import show_hotspots
 from frontend.priority_view import show_priority
+from frontend.assistant_view import show_assistant
 
 
 st.set_page_config(
@@ -248,18 +249,6 @@ def show_overview():
     )
 
 
-def show_pending_module(title, description):
-    """Display the navigation shell for future modules."""
-
-    st.title(title)
-    st.write(description)
-
-    st.info(
-        "This module is planned for a subsequent "
-        "implementation task."
-    )
-
-
 if page == "Overview":
     show_overview()
 
@@ -298,8 +287,4 @@ elif page == "Priority Analysis":
         )
 
 elif page == "AI Assistant":
-    show_pending_module(
-        "AI Assistant",
-        "Natural-language spatial analysis through the "
-        "LLM and MCP integration.",
-    )
+    show_assistant(client, connected)

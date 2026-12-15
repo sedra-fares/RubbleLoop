@@ -288,3 +288,28 @@ Run focused tests:
 Run focused tests:
 
     python -m pytest tests/test_frontend_priority.py tests/test_frontend_api.py tests/test_backend_analysis.py tests/test_priority_scoring.py -q
+
+## AI Assistant (FE-006)
+
+- Use the existing FastAPI `/assistant/health` and `/assistant/ask`
+  endpoints. The frontend does not invoke Gemini or MCP directly.
+- Accept Arabic and English questions (up to 4,000 characters), render
+  answers and conversation history, and reuse the returned session ID
+  for follow-up questions. State is isolated per Streamlit session and API URL.
+- Display successful tool names, provider/model, processing rounds, evidence
+  and clarification flags, and validation warnings from the API.
+- Preserve structured errors, including provider quota and timeout errors;
+  requests are never automatically retried. An expired session requires a
+  new conversation. New conversation deletes the known backend session
+  via `DELETE /assistant/sessions/{session_id}` before clearing the transcript.
+- Assistant readiness is local initialization only. Gemini credentials stay
+  in the ignored backend `.env`; restart the backend after configuration changes.
+- Backend context is bounded and in memory. Browser refresh/disconnect or backend
+  restart can lose state; abandoned backend sessions may remain until restart.
+  This is a local-development interface, not an authenticated multi-user service.
+- The frontend reports backend validation metadata, not independent fact checking.
+  Answers support exploratory analysis, not operational or current safety decisions.
+
+Run focused tests:
+
+    python -m pytest tests/test_frontend_assistant.py tests/test_frontend_api.py tests/test_backend_assistant.py -q

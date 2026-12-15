@@ -53,3 +53,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [FE-003 — Statistics Dashboard](phase_04_frontend/FE-003-statistics-dashboard.md)
 - [FE-004 — Debris Hotspots](phase_04_frontend/FE-004-debris-hotspots.md)
 - [FE-005 — Priority Analysis](phase_04_frontend/FE-005-priority-analysis.md)
+- [FE-006 — AI Assistant](phase_04_frontend/FE-006-ai-assistant.md)
