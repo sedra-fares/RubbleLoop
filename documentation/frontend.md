@@ -177,3 +177,58 @@ Run:
 
 The tests use synthetic GeoJSON features and do not
 require restricted spatial datasets.
+
+## Spatial Statistics Dashboard (FE-003)
+
+The Spatial Statistics module presents the existing
+spatial analysis results through the Streamlit interface.
+
+### Integrated Endpoints
+
+| Section | Endpoint |
+| --- | --- |
+| Debris Statistics | GET /analysis/debris |
+| Building Damage | GET /analysis/building-damage |
+| Residential Exposure | GET /analysis/residential-exposure |
+| Population Exposure | GET /analysis/population-exposure |
+
+### Features
+
+- Summary metrics and descriptive statistics.
+- Debris coverage and percentile charts.
+- Building damage classification charts.
+- Governorate and municipality distributions.
+- Residential-area exposure statistics.
+- WorldPop population estimates.
+- Population sensitivity comparison.
+- Loading states and API error handling.
+- Empty-result handling.
+- OSM identifiers for unnamed residential areas.
+
+### Implementation Decisions
+
+- Spatial calculations remain in the backend analysis layer.
+- The frontend retrieves existing analysis results through
+  the shared API client.
+- Only the selected statistics category is requested.
+- Streamlit native charts are used without introducing
+  additional visualization dependencies.
+- Statistics are independent of interactive map feature limits.
+
+### Limitations
+
+- The dashboard reports statistics for the configured
+  datasets and mapped residential areas.
+- Missing debris estimates are not equivalent to zero.
+- Damage classifications do not establish structural safety.
+- WorldPop estimates do not represent verified current
+  population counts.
+- All-touched population estimates are sensitivity results.
+
+### Testing
+
+Run:
+
+```sh
+python -m pytest tests/test_frontend_statistics.py -v
+```
