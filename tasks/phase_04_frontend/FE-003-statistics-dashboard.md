@@ -7,7 +7,7 @@
 - Phase: Phase 04 — Frontend
 - Branch: `task/FE-003-statistics-dashboard`
 - Status: Implemented and validated
-- Pull Request: Pending
+- Pull Request: https://github.com/sedra-fares/RubbleLoop/pull/51.
 
 ## Objective
 
