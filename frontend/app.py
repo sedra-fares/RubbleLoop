@@ -3,6 +3,7 @@
 import streamlit as st
 
 from frontend.api_client import APIClient, APIError
+from frontend.map_view import show_interactive_map
 
 
 st.set_page_config(
@@ -260,9 +261,10 @@ if page == "Overview":
     show_overview()
 
 elif page == "Interactive Map":
-    show_pending_module(
-        "Interactive Map",
-        "Geographic selection and spatial layer visualization.",
+    show_interactive_map(
+        client,
+        connected,
+        LAYER_LABELS,
     )
 
 elif page == "Spatial Statistics":
