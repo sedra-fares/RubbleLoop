@@ -5,7 +5,7 @@
 - Branch: `task/FE-002-interactive-map`
 - Date: 2026-12-15
 - Status: Implementation and local validation complete.
-- Pull request: Pending.
+- Pull request: https://github.com/sedra-fares/RubbleLoop/pull/50.
 
 ## Objective
 
