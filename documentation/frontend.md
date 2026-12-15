@@ -262,3 +262,29 @@ python -m pytest tests/test_frontend_statistics.py -v
 Run focused tests:
 
     python -m pytest tests/test_frontend_hotspots.py tests/test_backend_spatial.py tests/test_backend_analysis.py -v
+
+## Priority Analysis (FE-005)
+
+- Read GET `/analysis/priority` and preserve its existing ranks, scores,
+  score scale and fixed weights (40/30/20/10 in the current model).
+- Retrieve residential polygons through GET
+  `/layers/residential_areas_gaza/features` with bounded offset pagination;
+  match records by the `osm_id` property, not the native feature ID.
+- Validate scores, ranks, counts, weights, complete geometry retrieval
+  and one-to-one join identifiers. Display an error instead of incomplete results.
+- Show summary metrics, model weights, a score-colored map, selected-area
+  rank and criterion breakdown, top-ten chart and complete ranking table.
+- All ranked polygons are shown by default; optionally focus the map on the
+  selected area. Color intervals are equal-width visualization bands only.
+- The ranking chart uses a fixed 0–100 axis and no zoom/pan selection.
+- Store results in session state per API URL; refresh explicitly. The map
+  selection does not recalculate scores or change the full ranking.
+- Weighted points explain the backend result approximately (input scores
+  are rounded). No priority scoring algorithm or weights are changed.
+- Scope is the configured mapped residential polygons, not all Gaza
+  neighborhoods, localities or population. Scores are relative, not
+  operational safety or clearance assessments.
+
+Run focused tests:
+
+    python -m pytest tests/test_frontend_priority.py tests/test_frontend_api.py tests/test_backend_analysis.py tests/test_priority_scoring.py -q

@@ -52,3 +52,4 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [FE-002 — Interactive Map & Geographic Filters](phase_04_frontend/FE-002-interactive-map.md)
 - [FE-003 — Statistics Dashboard](phase_04_frontend/FE-003-statistics-dashboard.md)
 - [FE-004 — Debris Hotspots](phase_04_frontend/FE-004-debris-hotspots.md)
+- [FE-005 — Priority Analysis](phase_04_frontend/FE-005-priority-analysis.md)

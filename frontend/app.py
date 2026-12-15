@@ -6,6 +6,7 @@ from frontend.api_client import APIClient, APIError
 from frontend.map_view import show_interactive_map
 from frontend.statistics_view import show_statistics
 from frontend.hotspots_view import show_hotspots
+from frontend.priority_view import show_priority
 
 
 st.set_page_config(
@@ -288,10 +289,13 @@ elif page == "Debris Hotspots":
         )
 
 elif page == "Priority Analysis":
-    show_pending_module(
-        "Priority Analysis",
-        "Multi-criteria reconstruction priority ranking.",
-    )
+    if connected:
+        show_priority(client)
+    else:
+        st.error(
+            "The backend is unavailable. "
+            "Start the FastAPI server and refresh the connection."
+        )
 
 elif page == "AI Assistant":
     show_pending_module(
