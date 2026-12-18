@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from copy import deepcopy
 
 from rubbleloop.llm.provider import ToolCall, ToolResult
-
+from rubbleloop.llm.geographic_context import (
+    GeographicContext,
+    update_geographic_context,
+)
 
 @dataclass(frozen=True)
 class ConversationTurn:
@@ -28,7 +31,13 @@ class ConversationContext:
 
         self.max_turns = max_turns
         self._turns: list[ConversationTurn] = []
+        self._geographic_context = GeographicContext()
 
+    @property
+    def geographic_context(self) -> GeographicContext:
+     """Return the current verified geographic context."""
+
+     return self._geographic_context
     @property
     def turns(self) -> tuple[ConversationTurn, ...]:
         """Return an independent copy of conversation history."""
@@ -75,11 +84,15 @@ class ConversationContext:
             )
 
         self._turns.append(deepcopy(turn))
-
+        self._geographic_context = update_geographic_context(
+    previous=self._geographic_context,
+    tool_results=turn.tool_results,
+)
         if len(self._turns) > self.max_turns:
             self._turns = self._turns[-self.max_turns:]
 
     def clear(self) -> None:
-        """Clear the conversation history."""
+     """Clear conversation history and geographic context."""
 
-        self._turns.clear()
+     self._turns.clear()
+     self._geographic_context = GeographicContext()
