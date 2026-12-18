@@ -9,7 +9,10 @@ import pytest
 from google.genai import types
 import json
 
-from rubbleloop.llm.conversation import ConversationContext
+from rubbleloop.llm.conversation import (
+    ConversationContext,
+    ConversationTurn,
+)
 from rubbleloop.llm.mcp_client import MCPToolError
 from rubbleloop.llm.orchestrator import (
     AssistantResult,
@@ -1040,3 +1043,393 @@ def test_priority_guard_recovery(setup):
         "One or more tool executions failed."
         in result.validation.warnings
     )
+
+
+# LLM-007: Geographic conversation context integration.
+
+
+def geographic_resolution_payload(area_code):
+    return {
+        "status": "resolved",
+        "matches": [
+            {
+                "area_type": "locality",
+                "area_code": area_code,
+            }
+        ],
+    }
+
+
+def geographic_debris_call(area_code):
+    return ToolCall(
+        name="get_debris_by_area",
+        arguments={
+            "area_type": "locality",
+            "area_code": area_code,
+        },
+    )
+
+def seed_geographic_context(
+    context,
+    area_code,
+    name="Jabalia",
+):
+    context.add_turn(
+        ConversationTurn(
+            question=f"Identify {name} locality.",
+            answer="Location identified.",
+            tool_calls=(
+                resolve_call(name, "locality"),
+            ),
+            tool_results=(
+                ToolResult(
+                    name="resolve_location",
+                    result=geographic_resolution_payload(
+                        area_code
+                    ),
+                ),
+            ),
+        )
+    )
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How much debris is there?",
+        "طيب كم كمية الركام فيها؟",
+    ],
+)
+def test_geographic_follow_up_execution(setup, question):
+    assistant, provider, client, session = setup
+    context = ConversationContext()
+
+    seed_geographic_context(context, "MOCK_001")
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[geographic_debris_call("MOCK_001")]
+        ),
+        model_response(text="Analysis completed."),
+    ]
+
+    client.call_tool.return_value = {
+        "debris_tonnes": 100,
+    }
+
+    result = asyncio.run(
+        assistant.ask(question, context=context)
+    )
+
+    client.call_tool.assert_awaited_once_with(
+        session,
+        "get_debris_by_area",
+        {
+            "area_type": "locality",
+            "area_code": "MOCK_001",
+        },
+    )
+
+    assert not result.tool_results[0].is_error
+    assert context.geographic_context.active_area.area_code == (
+        "MOCK_001"
+    )
+
+
+def test_geographic_context_sent_to_model(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    seed_geographic_context(context, "MOCK_001")
+
+    contents = assistant._build_conversation_contents(
+        "What about its population?",
+        context,
+    )
+
+    context_text = next(
+        part.text
+        for part in contents[-1].parts
+        if part.text
+        and part.text.startswith(
+            "Verified geographic context"
+        )
+    )
+
+    payload = json.loads(
+        context_text.split("\n", 1)[1]
+    )
+
+    assert payload["status"] == "resolved"
+    assert payload["requires_clarification"] is False
+    assert payload["areas"] == [
+        {
+            "area_type": "locality",
+            "area_code": "MOCK_001",
+        }
+    ]
+
+
+def test_geographic_switch_replaces_context(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    seed_geographic_context(context, "MOCK_001")
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[resolve_call("Rafah")]
+        ),
+        model_response(
+            calls=[geographic_debris_call("MOCK_002")]
+        ),
+        model_response(text="Rafah analysis completed."),
+    ]
+
+    client.call_tool.side_effect = [
+        geographic_resolution_payload("MOCK_002"),
+        {"debris_tonnes": 200},
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "What about Rafah locality?",
+            context=context,
+        )
+    )
+
+    assert client.call_tool.await_count == 2
+
+    assert all(
+        not item.is_error
+        for item in result.tool_results
+    )
+
+    assert context.geographic_context.active_area.area_code == (
+        "MOCK_002"
+    )
+
+
+def test_stale_geographic_identifier_blocked(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    seed_geographic_context(
+        context, "MOCK_001", "Jabalia"
+    )
+
+    seed_geographic_context(
+        context, "MOCK_002", "Rafah"
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[geographic_debris_call("MOCK_001")]
+        ),
+        model_response(text="Location verification needed."),
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    client.call_tool.assert_not_called()
+
+    assert result.tool_results[0].is_error
+
+    assert "current geographic context" in (
+        result.tool_results[0].result["error"]
+    )
+
+
+def test_unresolved_context_blocks_next_turn(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    seed_geographic_context(context, "MOCK_001")
+
+    context.add_turn(
+        ConversationTurn(
+            question="What about Gaza?",
+            answer="Which Gaza location?",
+            tool_calls=(
+                resolve_call("Gaza"),
+            ),
+            tool_results=(
+                ToolResult(
+                    name="resolve_location",
+                    result={
+                        "status": "ambiguous",
+                        "matches": [],
+                    },
+                ),
+            ),
+        )
+    )
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[geographic_debris_call("MOCK_001")]
+        ),
+        model_response(text="Please clarify the location."),
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    client.call_tool.assert_not_called()
+
+    assert result.tool_results[0].is_error
+
+    assert "Geographic context is unresolved" in (
+        result.tool_results[0].result["error"]
+    )
+
+    assert context.geographic_context.status == "unresolved"
+
+
+def test_geographic_clarification_recovery(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="What about Gaza?",
+            answer="Which Gaza location?",
+            tool_calls=(
+                resolve_call("Gaza"),
+            ),
+            tool_results=(
+                ToolResult(
+                    name="resolve_location",
+                    result={"status": "ambiguous"},
+                ),
+            ),
+        )
+    )
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[resolve_call("Gaza", "locality")]
+        ),
+        model_response(
+            calls=[geographic_debris_call("MOCK_003")]
+        ),
+        model_response(text="Analysis completed."),
+    ]
+
+    client.call_tool.side_effect = [
+        geographic_resolution_payload("MOCK_003"),
+        {"debris_tonnes": 300},
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "I mean Gaza locality.",
+            context=context,
+        )
+    )
+
+    assert client.call_tool.await_count == 2
+
+    assert all(
+        not item.is_error
+        for item in result.tool_results
+    )
+
+    assert context.geographic_context.status == "resolved"
+    assert context.geographic_context.active_area.area_code == (
+        "MOCK_003"
+    )
+
+
+def test_geographic_provenance_survives_truncation(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext(max_turns=1)
+
+    seed_geographic_context(context, "MOCK_001")
+
+    context.add_turn(
+        ConversationTurn(
+            question="Thank you.",
+            answer="You're welcome.",
+        )
+    )
+
+    assert context.turn_count == 1
+    assert context.latest_turn.tool_results == ()
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[geographic_debris_call("MOCK_001")]
+        ),
+        model_response(text="Analysis completed."),
+    ]
+
+    client.call_tool.return_value = {
+        "debris_tonnes": 100,
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    assert client.call_tool.await_count == 1
+    assert not result.tool_results[0].is_error
+
+
+def test_multiple_geographic_areas_execution(setup):
+    assistant, provider, client, _ = setup
+    context = ConversationContext()
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[
+                resolve_call("Jabalia"),
+                resolve_call("Rafah"),
+            ]
+        ),
+        model_response(
+            calls=[
+                geographic_debris_call("MOCK_001"),
+                geographic_debris_call("MOCK_002"),
+            ]
+        ),
+        model_response(text="Comparison completed."),
+    ]
+
+    client.call_tool.side_effect = [
+        geographic_resolution_payload("MOCK_001"),
+        geographic_resolution_payload("MOCK_002"),
+        {"debris_tonnes": 100},
+        {"debris_tonnes": 200},
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "Compare Jabalia and Rafah localities.",
+            context=context,
+        )
+    )
+
+    assert client.call_tool.await_count == 4
+
+    assert all(
+        not item.is_error
+        for item in result.tool_results
+    )
+
+    assert context.geographic_context.status == "multiple"
+    assert context.geographic_context.active_area is None
+
+    assert {
+        area.area_code
+        for area in context.geographic_context.areas
+    } == {"MOCK_001", "MOCK_002"}

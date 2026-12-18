@@ -3,7 +3,7 @@
 
 from rubbleloop.llm.provider import ToolCall, ToolResult
 from rubbleloop.llm.tool_validation import ToolValidationError
-
+from rubbleloop.llm.geographic_context import GeographicContext
 
 AREA_CODE_TOOLS = frozenset({
     "get_debris_by_area",
@@ -36,6 +36,25 @@ class GeographicProvenance:
 
         return frozenset(self._verified_areas)
 
+    def register_context(
+        self,
+        context: GeographicContext,
+    ) -> None:
+        """Restore verified identifiers from geographic context."""
+
+        if context.status not in ("resolved", "multiple"):
+            return
+
+        for area in context.areas:
+            if (
+                area.area_type in VALID_AREA_TYPES
+                and isinstance(area.area_code, str)
+                and area.area_code.strip()
+            ):
+                self._verified_areas.add(
+                    (area.area_type, area.area_code)
+                )
+
     def register_result(self, result: ToolResult) -> None:
         """Register identifiers from successful resolution."""
 
@@ -46,6 +65,9 @@ class GeographicProvenance:
             return
 
         payload = result.result
+
+        if not isinstance(payload, dict):
+            return
 
         if payload.get("status") != "resolved":
             return
@@ -121,7 +143,47 @@ class GeographicProvenance:
                 "been verified. Use resolve_location "
                 "before executing this tool."
             )
+    def validate_context_call(
+        self,
+        call: ToolCall,
+        context: GeographicContext,
+    ) -> None:
+        """Prevent unsupported reuse of historical geographic areas."""
 
+        if call.name in AREA_CODE_TOOLS:
+            area_type = call.arguments.get("area_type")
+            area_code = call.arguments.get("area_code")
+
+        elif call.name in LOCALITY_CODE_TOOLS:
+            area_type = "locality"
+            area_code = call.arguments.get("locality_code")
+
+        else:
+            return
+
+        if area_code is None:
+            return
+
+        if context.requires_clarification:
+            raise ToolValidationError(
+                "Geographic context is unresolved. "
+                "Use resolve_location before executing "
+                "area-specific analysis."
+            )
+
+        if context.status in ("resolved", "multiple"):
+            allowed_areas = {
+                (area.area_type, area.area_code)
+                for area in context.areas
+            }
+
+            if (area_type, area_code) not in allowed_areas:
+                raise ToolValidationError(
+                    "The requested geographic identifier "
+                    "does not belong to the current geographic "
+                    "context. Use resolve_location first."
+                )
+            
     def clear(self) -> None:
         """Remove all verified geographic identifiers."""
 
