@@ -964,3 +964,74 @@ All visualization information must originate from validated spatial results and 
 This audit is based on a static review of existing MCP implementations, schemas and server registrations. Runtime validation and exact feature identifier mappings require further verification.
 
 No tool implementations, schemas, spatial calculations or dependencies are modified by this task.
+
+## MCP-007 — Spatial Response Contracts
+
+### Objective
+
+Extend existing MCP tool response schemas to support structured spatial information for the RubbleLoop GeoAI workspace while preserving existing analysis outputs and backward compatibility.
+
+### Shared spatial schemas
+
+| Schema | Purpose |
+|---|---|
+| `SpatialAreaReference` | Identifies geographic areas using area types, codes and optional names. |
+| `SpatialMetric` | Represents analysis statistics with values and units. |
+| `SpatialFeatureReference` | References spatial features using layer names, identifier fields and feature identifiers. |
+| `SpatialMetadata` | Groups analysis type, geographic context, metrics, feature references and limitations. |
+| `SpatialToolOutput` | Extends the existing ToolOutput base model with optional spatial metadata. |
+
+### Response structure
+
+The optional `spatial_metadata` field contains:
+
+- `analysis_type`: Identifies the type of analysis performed.
+- `areas`: Geographic references associated with the result.
+- `metrics`: Structured statistics and their measurement units.
+- `feature_refs`: References to spatial features associated with the analysis.
+- `limitations`: Relevant methodological and data limitations.
+
+### Backward compatibility
+
+Seventeen existing geographic and analytical output schemas inherit from `SpatialToolOutput`.
+
+Existing response fields, analysis calculations and validation rules remain unchanged.
+
+When spatial metadata is unavailable, the serialization method omits the `spatial_metadata` field. When metadata is available, it is included in the serialized response.
+
+Existing missing values remain null and are not converted to zero or removed.
+
+`AreaGeometryOutput` retains its existing GeoJSON structure.
+
+### Validation
+
+The shared contracts provide validation for:
+
+- Geographic area types and non-empty area codes.
+- Numeric statistics and measurement units.
+- Missing and zero-valued statistics.
+- Non-finite numeric values.
+- Non-empty feature identifier collections.
+- Unexpected schema fields.
+- Optional metadata serialization.
+- JSON serialization and deserialization.
+
+### Integration with the GeoAI workspace
+
+These contracts provide the foundation for passing structured spatial results from MCP tools to the LLM assistant and visualization components.
+
+Spatial metadata must originate from validated tool results rather than LLM-generated geographic identifiers or statistics.
+
+### Scope and limitations
+
+MCP-007 defines the response contracts but does not populate spatial metadata from actual analysis results.
+
+The existence of a feature reference does not independently verify that its identifier corresponds to an available spatial feature.
+
+The following responsibilities remain for subsequent tasks:
+
+- MCP-008: Integrate actual spatial analysis outputs.
+- MCP-009: Provide visualization metadata, geometry types and geographic extents.
+- LLM-005: Preserve structured spatial results in the assistant response.
+
+No new datasets or dependencies are introduced.

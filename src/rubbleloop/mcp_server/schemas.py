@@ -1,11 +1,12 @@
 
 """Structured MCP tool response schemas for RubbleLoop."""
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
-from typing import Any
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
+
 from rubbleloop.data_access.geography import AreaType
+
 
 class ToolOutput(BaseModel):
     """Base model for structured tool responses."""
@@ -14,6 +15,73 @@ class ToolOutput(BaseModel):
         extra="forbid",
         allow_inf_nan=False,
     )
+
+
+# ============================================================
+# Shared spatial response contracts — MCP-007
+# ============================================================
+
+
+class SpatialAreaReference(ToolOutput):
+    """Reference to a geographic area."""
+
+    area_type: AreaType
+    area_code: str = Field(min_length=1, pattern=r"\S")
+    name: str | None = None
+
+
+class SpatialMetric(ToolOutput):
+    """A statistic derived from a spatial analysis result."""
+
+    label: str = Field(min_length=1)
+    value: int | float | None
+    unit: str = Field(min_length=1)
+
+
+class SpatialFeatureReference(ToolOutput):
+    """Reference to an existing spatial feature."""
+
+    layer_name: str = Field(min_length=1, pattern=r"\S")
+    id_field: str = Field(min_length=1, pattern=r"\S")
+    feature_ids: list[str] = Field(min_length=1)
+
+
+class SpatialMetadata(ToolOutput):
+    """Structured spatial context for an MCP tool result."""
+
+    analysis_type: str = Field(min_length=1, pattern=r"\S")
+
+    areas: list[SpatialAreaReference] = Field(
+        default_factory=list
+    )
+
+    metrics: list[SpatialMetric] = Field(
+        default_factory=list
+    )
+
+    feature_refs: list[SpatialFeatureReference] = Field(
+        default_factory=list
+    )
+
+    limitations: list[str] = Field(
+        default_factory=list
+    )
+
+
+class SpatialToolOutput(ToolOutput):
+    """Base model for tools supporting spatial metadata."""
+
+    spatial_metadata: SpatialMetadata | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_spatial_output(self, handler):
+        payload = handler(self)
+
+        if self.spatial_metadata is None:
+            payload.pop("spatial_metadata", None)
+
+        return payload
+
 
 
 # ============================================================
@@ -42,7 +110,7 @@ class ResidentialDebrisUnits(ToolOutput):
     debris_tonnes_per_km2: str
 
 
-class ResidentialDebrisExposureOutput(ToolOutput):
+class ResidentialDebrisExposureOutput(SpatialToolOutput):
     source: str
     osm_id: str | None
     rank_by: Literal[
@@ -79,7 +147,7 @@ class LocationMatch(GeographicArea):
     ]
 
 
-class LocationResolutionOutput(ToolOutput):
+class LocationResolutionOutput(SpatialToolOutput):
     query: str
     normalized_query: str
     area_type: AreaType | None
@@ -92,7 +160,7 @@ class LocationResolutionOutput(ToolOutput):
     matches: list[LocationMatch]
 
 
-class LocalityPopulationOutput(ToolOutput):
+class LocalityPopulationOutput(SpatialToolOutput):
     area_type: Literal["locality"]
     locality_code: str
     name_en: str | None
@@ -115,7 +183,7 @@ class AreaRelationshipRecord(ToolOutput):
     is_dominant: bool
 
 
-class AreaRelationshipsOutput(ToolOutput):
+class AreaRelationshipsOutput(SpatialToolOutput):
     selected_area: GeographicArea
     related_area_type: Literal[
         "locality",
@@ -153,7 +221,7 @@ class SpatialFeatureRecord(ToolOutput):
     attributes: dict[str, Any]
 
 
-class FeaturesByAreaOutput(ToolOutput):
+class FeaturesByAreaOutput(SpatialToolOutput):
     layer_name: Literal[
         "unep_debris_gaza",
         "unosat_buildings_gaza",
@@ -181,7 +249,7 @@ class FeaturesByAreaOutput(ToolOutput):
 # ============================================================
 
 
-class DebrisStatisticsOutput(ToolOutput):
+class DebrisStatisticsOutput(SpatialToolOutput):
     layer: str
     crs: str
     total_cells: int = Field(ge=0)
@@ -220,7 +288,7 @@ class NeighborhoodDebrisRecord(DebrisAreaRecord):
     Neighbourh: str | None
 
 
-class DebrisByAreaOutput(ToolOutput):
+class DebrisByAreaOutput(SpatialToolOutput):
     area_type: Literal["locality", "neighborhood"]
     area_code: str | None
     unit: str
@@ -243,7 +311,7 @@ class DebrisClusterRecord(ToolOutput):
     mean_debris_tonnes: float | None
 
 
-class DebrisClustersOutput(ToolOutput):
+class DebrisClustersOutput(SpatialToolOutput):
     source: str
     algorithm: Literal["DBSCAN"]
     crs: str
@@ -290,7 +358,7 @@ class MunicipalityDamageRecord(ToolOutput):
     building_count: int = Field(ge=0)
 
 
-class BuildingDamageOutput(ToolOutput):
+class BuildingDamageOutput(SpatialToolOutput):
     source: str
     group_by: Literal[
         "damage_class",
@@ -328,7 +396,7 @@ class RoadDamageCodeRecord(RoadDamageRecord):
     road_damage_code: float | None
 
 
-class RoadDamageOutput(ToolOutput):
+class RoadDamageOutput(SpatialToolOutput):
     source: str
     distance_m: float = Field(gt=0)
     length_unit: str
@@ -345,7 +413,7 @@ class RoadDamageOutput(ToolOutput):
 # ============================================================
 
 
-class NearbyFeaturesOutput(ToolOutput):
+class NearbyFeaturesOutput(SpatialToolOutput):
     source_layer: Literal["unep_debris_gaza"]
     target_layer: Literal[
         "critical_facility_points_gaza",
@@ -393,7 +461,7 @@ class ResidentialExposureRecord(ToolOutput):
     exposed_site_count: int = Field(ge=0)
 
 
-class ResidentialExposureOutput(ToolOutput):
+class ResidentialExposureOutput(SpatialToolOutput):
     source: str
     osm_id: str | None
     summary: ResidentialExposureSummary
@@ -429,7 +497,7 @@ class PopulationExposureRecord(ToolOutput):
     all_touched_valid_pixel_count: int = Field(ge=0)
 
 
-class PopulationExposureOutput(ToolOutput):
+class PopulationExposureOutput(SpatialToolOutput):
     source: str
     osm_id: str | None
     unit: str
@@ -477,7 +545,7 @@ class PriorityRecord(ToolOutput):
     priority_rank: int = Field(ge=1)
 
 
-class PriorityRankingOutput(ToolOutput):
+class PriorityRankingOutput(SpatialToolOutput):
     source: str
     osm_id: str | None
     summary: PrioritySummary
@@ -487,7 +555,7 @@ class PriorityRankingOutput(ToolOutput):
     limitations: list[str]
 
 
-class PopulationNearDebrisOutput(ToolOutput):
+class PopulationNearDebrisOutput(SpatialToolOutput):
     source: str
     layer: Literal["unep_debris_gaza"]
     distance_m: float = Field(gt=0)
@@ -533,7 +601,7 @@ class ClusterFacilityResult(ToolOutput):
     facilities_truncated: bool
 
 
-class ClusterFacilityProximityOutput(ToolOutput):
+class ClusterFacilityProximityOutput(SpatialToolOutput):
     source: str
     algorithm: Literal["DBSCAN"]
     eps: float = Field(gt=0)
@@ -572,7 +640,7 @@ class LocalityPriorityRecord(ToolOutput):
     has_priority_data: bool
 
 
-class LocalityPriorityComparisonOutput(ToolOutput):
+class LocalityPriorityComparisonOutput(SpatialToolOutput):
     source: str
     locality_code: str | None
     population_year: int = Field(ge=2017, le=2026)
