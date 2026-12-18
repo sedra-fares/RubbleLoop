@@ -1,0 +1,137 @@
+
+{
+  "description": "Synthetic GeoAI responses for frontend development only.",
+  "mock": true,
+  "scenarios": {
+    "debris": {
+      "success": true,
+      "answer": "The estimated debris quantity in the selected locality is 125,000 tonnes.",
+      "visualization": {
+        "areas": [
+          {
+            "area_type": "locality",
+            "area_code": "MOCK_001",
+            "name": "Jabalia"
+          }
+        ],
+        "layers": ["unep_debris_gaza"],
+        "metrics": [
+          {
+            "label": "Estimated debris",
+            "value": 125000,
+            "unit": "tonnes"
+          }
+        ],
+        "charts": [],
+        "map_action": "focus_areas",
+        "limitations": ["Synthetic data for testing only."]
+      }
+    },
+    "hotspots": {
+      "success": true,
+      "answer": "Three debris hotspots were identified.",
+      "visualization": {
+        "areas": [],
+        "layers": ["unep_debris_gaza"],
+        "metrics": [
+          {
+            "label": "Debris hotspots",
+            "value": 3,
+            "unit": "clusters"
+          }
+        ],
+        "charts": [],
+        "map_action": "show_layers",
+        "limitations": ["Synthetic data for testing only."]
+      }
+    },
+    "priority": {
+      "success": true,
+      "answer": "The selected residential area has a relative reconstruction priority score of 85.",
+      "visualization": {
+        "areas": [],
+        "layers": ["residential_areas_gaza"],
+        "metrics": [
+          {
+            "label": "Priority score",
+            "value": 85,
+            "unit": "score out of 100"
+          }
+        ],
+        "charts": [],
+        "map_action": "show_layers",
+        "limitations": [
+          "Priority scores are relative indicators.",
+          "Synthetic data for testing only."
+        ]
+      }
+    },
+    "comparison": {
+      "success": true,
+      "answer": "The two selected localities have different estimated debris quantities.",
+      "visualization": {
+        "areas": [
+          {
+            "area_type": "locality",
+            "area_code": "MOCK_001",
+            "name": "Jabalia"
+          },
+          {
+            "area_type": "locality",
+            "area_code": "MOCK_002",
+            "name": "Beit Lahia"
+          }
+        ],
+        "layers": ["unep_debris_gaza"],
+        "metrics": [],
+        "charts": [
+          {
+            "type": "bar",
+            "title": "Debris comparison",
+            "unit": "tonnes",
+            "data": [
+              {
+                "label": "Jabalia",
+                "value": 125000
+              },
+              {
+                "label": "Beit Lahia",
+                "value": 90000
+              }
+            ]
+          }
+        ],
+        "map_action": "focus_areas",
+        "limitations": ["Synthetic data for testing only."]
+      }
+    },
+    "conversation": {
+      "success": true,
+      "answer": "Hello! How can I help you explore reconstruction data?",
+      "visualization": null
+    },
+    "clarification": {
+      "success": true,
+      "answer": "Which locality or neighborhood would you like to analyze?",
+      "validation": {
+        "requires_clarification": true
+      },
+      "visualization": null
+    },
+    "empty": {
+      "success": true,
+      "answer": "No matching analysis results were found.",
+      "visualization": null
+    },
+    "error": {
+      "success": false,
+      "answer": null,
+      "visualization": null,
+      "error": {
+        "code": "service_unavailable",
+        "message": "The requested service is currently unavailable.",
+        "retryable": true
+      }
+    }
+  }
+}
