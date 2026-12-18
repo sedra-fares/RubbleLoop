@@ -3,8 +3,17 @@
 
 import asyncio
 import sys
-
 import pytest
+
+from pydantic import ValidationError
+
+from rubbleloop.mcp_server.schemas import (
+    SpatialAreaReference,
+    SpatialMetric,
+    SpatialFeatureReference,
+    SpatialMetadata,
+    SpatialToolOutput,
+)
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -219,3 +228,197 @@ async def check_invalid_requests():
 
 def test_invalid_tool_requests():
     asyncio.run(check_invalid_requests())
+
+
+# ============================================================
+# Shared spatial response contracts — MCP-007
+# ============================================================
+
+
+def test_spatial_area_reference():
+    area = SpatialAreaReference(
+        area_type="locality",
+        area_code="MOCK_001",
+        name="Jabalia",
+    )
+
+    assert area.area_type == "locality"
+    assert area.area_code == "MOCK_001"
+    assert area.name == "Jabalia"
+
+
+def test_spatial_area_reference_invalid_type():
+    with pytest.raises(ValidationError):
+        SpatialAreaReference(
+            area_type="invalid",
+            area_code="MOCK_001",
+        )
+
+
+@pytest.mark.parametrize("area_code", ["", "   "])
+def test_spatial_area_reference_invalid_code(area_code):
+    with pytest.raises(ValidationError):
+        SpatialAreaReference(
+            area_type="locality",
+            area_code=area_code,
+        )
+
+
+def test_spatial_metric():
+    metric = SpatialMetric(
+        label="Total debris",
+        value=5000.0,
+        unit="tonnes",
+    )
+
+    assert metric.value == 5000.0
+    assert metric.unit == "tonnes"
+
+
+def test_spatial_metric_preserves_missing_value():
+    metric = SpatialMetric(
+        label="Estimated population",
+        value=None,
+        unit="people",
+    )
+
+    assert metric.model_dump()["value"] is None
+
+
+def test_spatial_metric_preserves_zero():
+    metric = SpatialMetric(
+        label="Debris quantity",
+        value=0,
+        unit="tonnes",
+    )
+
+    assert metric.model_dump()["value"] == 0
+
+
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf")],
+)
+def test_spatial_metric_rejects_non_finite_values(value):
+    with pytest.raises(ValidationError):
+        SpatialMetric(
+            label="Total debris",
+            value=value,
+            unit="tonnes",
+        )
+
+
+def test_spatial_feature_reference():
+    reference = SpatialFeatureReference(
+        layer_name="residential_areas_gaza",
+        id_field="osm_id",
+        feature_ids=["MOCK_001", "MOCK_002"],
+    )
+
+    assert reference.layer_name == "residential_areas_gaza"
+    assert reference.id_field == "osm_id"
+    assert len(reference.feature_ids) == 2
+
+
+def test_spatial_feature_reference_rejects_empty_ids():
+    with pytest.raises(ValidationError):
+        SpatialFeatureReference(
+            layer_name="residential_areas_gaza",
+            id_field="osm_id",
+            feature_ids=[],
+        )
+
+
+def test_spatial_metadata_defaults():
+    metadata = SpatialMetadata(
+        analysis_type="debris_statistics",
+    )
+
+    assert metadata.areas == []
+    assert metadata.metrics == []
+    assert metadata.feature_refs == []
+    assert metadata.limitations == []
+
+
+def test_spatial_metadata_rejects_extra_fields():
+    with pytest.raises(ValidationError):
+        SpatialMetadata(
+            analysis_type="debris_statistics",
+            unsupported_field=True,
+        )
+
+
+@pytest.mark.parametrize("analysis_type", ["", "   "])
+def test_spatial_metadata_invalid_analysis_type(analysis_type):
+    with pytest.raises(ValidationError):
+        SpatialMetadata(
+            analysis_type=analysis_type,
+        )
+
+
+def test_spatial_output_without_metadata():
+    output = SpatialToolOutput()
+
+    assert output.spatial_metadata is None
+    assert "spatial_metadata" not in output.model_dump()
+    assert "spatial_metadata" not in output.model_dump(mode="json")
+
+
+def test_spatial_output_with_metadata():
+    output = SpatialToolOutput(
+        spatial_metadata=SpatialMetadata(
+            analysis_type="debris_by_area",
+            areas=[
+                SpatialAreaReference(
+                    area_type="locality",
+                    area_code="MOCK_001",
+                    name="Jabalia",
+                )
+            ],
+            metrics=[
+                SpatialMetric(
+                    label="Total debris",
+                    value=5000.0,
+                    unit="tonnes",
+                )
+            ],
+            feature_refs=[
+                SpatialFeatureReference(
+                    layer_name="unep_debris_gaza",
+                    id_field="source_fid",
+                    feature_ids=["MOCK_001"],
+                )
+            ],
+            limitations=[
+                "Synthetic test data."
+            ],
+        )
+    )
+
+    payload = output.model_dump(mode="json")
+    metadata = payload["spatial_metadata"]
+
+    assert metadata["analysis_type"] == "debris_by_area"
+    assert metadata["areas"][0]["area_code"] == "MOCK_001"
+    assert metadata["metrics"][0]["value"] == 5000.0
+    assert metadata["metrics"][0]["unit"] == "tonnes"
+    assert metadata["feature_refs"][0]["feature_ids"] == [
+        "MOCK_001"
+    ]
+    assert metadata["limitations"] == [
+        "Synthetic test data."
+    ]
+
+
+def test_spatial_output_json_round_trip():
+    original = SpatialToolOutput(
+        spatial_metadata=SpatialMetadata(
+            analysis_type="priority_ranking",
+        )
+    )
+
+    restored = SpatialToolOutput.model_validate_json(
+        original.model_dump_json()
+    )
+
+    assert restored == original
