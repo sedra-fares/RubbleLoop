@@ -898,3 +898,69 @@ The following capabilities remain pending:
 - Analysis result caching.
 - Assistant interface for backend API integration.
 - End-to-end conversational workflow testing.
+
+## MCP-006 — Spatial Tool Output Audit
+
+### Objective
+
+Review existing MCP tool outputs to determine their readiness for the GeoAI workspace, where assistant responses are connected to interactive maps, spatial layers, statistics and charts.
+
+### Audit Results
+
+The MCP server currently exposes 19 registered tools: 13 spatial analysis tools, 5 geographic tools and 1 health-check tool.
+
+| Tool | Existing spatial output | Required improvement |
+|---|---|---|
+| `health_check` | Service status | None |
+| `resolve_location` | Geographic identifiers and names | Geographic visualization context |
+| `get_area_geometry` | GeoJSON geometry and bounding box | Reuse existing output |
+| `get_features_by_area` | Layer name, area code, source_fid | Confirm geometry retrieval and identifier mapping |
+| `get_area_relationships` | Geographic identifiers and intersection statistics | Visualization metadata |
+| `get_locality_population` | Locality code and population projections | Geographic visualization context |
+| `get_debris_statistics` | Aggregate debris statistics | Layer and geographic context |
+| `get_debris_by_area` | Geographic codes and debris statistics | Visualization metadata |
+| `get_building_damage` | Building damage statistics | Feature references where supported |
+| `get_debris_clusters` | Cluster identifiers and statistics | Cluster geometry or membership references |
+| `find_nearby_features` | Target layer and feature attributes | Standardized feature identifiers |
+| `get_road_damage` | Road damage statistics | Feature references where supported |
+| `get_residential_exposure` | osm_id and exposure statistics | Visualization metadata |
+| `get_population_exposure` | osm_id and population statistics | Visualization metadata |
+| `get_priority_ranking` | osm_id, priority scores and ranks | Visualization metadata |
+| `get_residential_debris_exposure` | osm_id and debris statistics | Visualization metadata |
+| `get_population_near_debris` | Population estimates and buffer parameters | Buffer geometry reference where supported |
+| `get_cluster_facility_proximity` | Cluster identifiers and facility information | Cluster and facility geometry references |
+| `get_locality_priority_comparison` | Locality codes and priority scores | Geographic visualization metadata |
+
+### Existing Capabilities to Preserve
+
+- Typed Pydantic output schemas.
+- Arabic and English geographic location resolution.
+- Existing geographic and spatial identifiers.
+- WGS84 GeoJSON geographic boundaries.
+- Structured statistics and analysis parameters.
+- Data sources, units and methodological limitations.
+- Input validation and error handling.
+
+### Identified Gaps
+
+- No unified visualization metadata contract across MCP tools.
+- Some analysis outputs contain statistics without corresponding geometry references.
+- Feature identifier compatibility with backend GeoJSON requires confirmation.
+- Cluster identifiers depend on analysis parameters.
+- Proximity results do not guarantee standardized feature identifiers.
+- Aggregate statistics cannot automatically support exact feature highlighting.
+
+### Integration Plan
+
+- MCP-007: Define shared spatial response contracts while preserving existing tool outputs.
+- MCP-008: Integrate additional spatial outputs provided by the spatial analysis component.
+- MCP-009: Provide validated visualization metadata for supported results.
+- LLM-005: Preserve structured spatial results alongside natural-language responses.
+
+All visualization information must originate from validated spatial results and follow the conventions defined in [Shared GeoAI Contracts](shared_contracts.md).
+
+### Scope and Limitations
+
+This audit is based on a static review of existing MCP implementations, schemas and server registrations. Runtime validation and exact feature identifier mappings require further verification.
+
+No tool implementations, schemas, spatial calculations or dependencies are modified by this task.
