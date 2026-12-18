@@ -10,6 +10,11 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from rubbleloop.mcp_server.schemas import (
+    SpatialAreaReference,
+    SpatialMetric,
+    SpatialFeatureReference,
+)
 
 
 class AssistantSchema(BaseModel):
@@ -79,6 +84,24 @@ class AssistantErrorResponse(AssistantSchema):
     message: str = Field(min_length=1)
     retryable: bool
 
+class AssistantVisualization(AssistantSchema):
+    """Structured visualization data derived from MCP results."""
+
+    areas: list[SpatialAreaReference] = Field(
+        default_factory=list
+    )
+
+    layers: list[SpatialFeatureReference] = Field(
+        default_factory=list
+    )
+
+    metrics: list[SpatialMetric] = Field(
+        default_factory=list
+    )
+
+    limitations: list[str] = Field(
+        default_factory=list
+    )
 
 class AssistantResponse(AssistantSchema):
     """Public result of an assistant request."""
@@ -100,6 +123,8 @@ class AssistantResponse(AssistantSchema):
     validation: AssistantValidationResponse | None = None
 
     error: AssistantErrorResponse | None = None
+
+    visualization: AssistantVisualization | None = None
 
     @model_validator(mode="after")
     def validate_response_state(self):
@@ -154,5 +179,19 @@ class AssistantResponse(AssistantSchema):
                 raise ValueError(
                     "Failed responses cannot contain an answer."
                 )
+        if self.visualization is not None:
+          if not self.success:
+           raise ValueError(
+            "Failed responses cannot contain visualization."
+        )
 
+          if (
+        self.validation is None
+        or not self.validation.has_evidence
+        or self.validation.requires_clarification
+    ):
+           raise ValueError(
+            "Visualization requires validated evidence "
+            "without unresolved clarification."
+        )
         return self

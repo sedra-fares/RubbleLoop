@@ -6,7 +6,12 @@ from rubbleloop.llm.assistant_schemas import (
     AssistantRequest,
     AssistantResponse,
     AssistantValidationResponse,
+    AssistantVisualization,
 )
+from pydantic import ValidationError
+
+from rubbleloop.mcp_server.schemas import SpatialMetadata
+from rubbleloop.llm.orchestrator import AssistantResult
 from rubbleloop.llm.config import load_llm_config
 from rubbleloop.llm.error_handling import (
     build_assistant_error,
@@ -181,6 +186,7 @@ class AssistantService:
 
                 return AssistantResponse(
                     success=True,
+                    visualization=self._build_visualization(result),
                     session_id=session.session_id,
                     answer=result.answer,
                     model=result.model,
@@ -211,7 +217,71 @@ class AssistantService:
                     retryable=error.retryable,
                     session_id=session.session_id,
                 )
+    @staticmethod
+    def _build_visualization(
+        result: AssistantResult,
+    ) -> AssistantVisualization | None:
+        """Extract validated spatial metadata from MCP results."""
 
+        validation = result.validation
+
+        if (
+            validation is None
+            or not validation.is_valid
+            or not validation.has_evidence
+            or validation.requires_clarification
+        ):
+            return None
+
+        areas = []
+        layers = []
+        metrics = []
+        limitations = []
+
+        for tool_result in result.tool_results:
+            if tool_result.is_error:
+                continue
+
+            payload = tool_result.result
+
+            if not isinstance(payload, dict):
+                continue
+
+            raw_metadata = payload.get("spatial_metadata")
+
+            if raw_metadata is None:
+                continue
+
+            try:
+                metadata = SpatialMetadata.model_validate(
+                    raw_metadata
+                )
+            except ValidationError:
+                continue
+
+            for area in metadata.areas:
+                if area not in areas:
+                    areas.append(area)
+
+            for layer in metadata.feature_refs:
+                if layer not in layers:
+                    layers.append(layer)
+
+            metrics.extend(metadata.metrics)
+
+            for limitation in metadata.limitations:
+                if limitation not in limitations:
+                    limitations.append(limitation)
+
+        if not (areas or layers or metrics or limitations):
+            return None
+
+        return AssistantVisualization(
+            areas=areas,
+            layers=layers,
+            metrics=metrics,
+            limitations=limitations,
+        )
     async def reset_session(
         self,
         session_id: str,
