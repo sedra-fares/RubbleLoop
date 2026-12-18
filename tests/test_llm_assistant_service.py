@@ -996,3 +996,215 @@ def test_public_response_excludes_internal_data(service):
     assert "context" not in payload
     assert "api_key" not in payload
     assert "system_instruction" not in payload
+
+# --------------------------------------------------
+# Spatial visualization integration — LLM-005
+# --------------------------------------------------
+
+
+@pytest.fixture
+def mock_spatial_metadata():
+    return {
+        "analysis_type": "debris_by_area",
+        "areas": [
+            {
+                "area_type": "locality",
+                "area_code": "MOCK_001",
+                "name": "Jabalia",
+            }
+        ],
+        "metrics": [
+            {
+                "label": "Total debris",
+                "value": 5000,
+                "unit": "tonnes",
+            },
+            {
+                "label": "Unknown debris",
+                "value": None,
+                "unit": "tonnes",
+            },
+        ],
+        "feature_refs": [
+            {
+                "layer_name": "unep_debris_gaza",
+                "id_field": "source_fid",
+                "feature_ids": ["1", "2"],
+            }
+        ],
+        "limitations": ["Synthetic example."],
+    }
+
+
+def test_service_preserves_spatial_metadata(
+    service,
+    mock_spatial_metadata,
+):
+    result = make_result(
+        tool_calls=(
+            ToolCall(
+                name="get_debris_by_area",
+                arguments={},
+            ),
+        ),
+        tool_results=(
+            ToolResult(
+                name="get_debris_by_area",
+                result={
+                    "spatial_metadata": mock_spatial_metadata
+                },
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    with patch(
+        f"{MODULE}.safe_ask",
+        new=AsyncMock(
+            return_value=SafeAssistantResult(
+                success=True,
+                result=result,
+            )
+        ),
+    ):
+        response = ask(service)
+
+    assert response.success
+    assert response.answer == result.answer
+    assert response.visualization is not None
+
+    visualization = response.visualization
+
+    assert visualization.areas[0].area_code == "MOCK_001"
+    assert visualization.metrics[0].value == 5000
+    assert visualization.metrics[1].value is None
+    assert visualization.layers[0].feature_ids == ["1", "2"]
+    assert visualization.limitations == ["Synthetic example."]
+
+
+def test_service_conversation_has_no_visualization(service):
+    response = ask(service, "Hello")
+
+    assert response.success
+    assert response.visualization is None
+
+
+@pytest.mark.parametrize(
+    "payload,is_error",
+    [
+        ({}, False),
+        ({"spatial_metadata": None}, False),
+        ({"spatial_metadata": {}}, False),
+        ({"spatial_metadata": "invalid"}, False),
+        (
+            {
+                "spatial_metadata": {
+                    "analysis_type": "debris"
+                }
+            },
+            False,
+        ),
+        (
+            {
+                "spatial_metadata": {
+                    "analysis_type": "debris",
+                    "metrics": [
+                        {
+                            "label": "Debris",
+                            "value": 5000,
+                            "unit": "tonnes",
+                        }
+                    ],
+                }
+            },
+            True,
+        ),
+    ],
+)
+def test_service_ignores_unusable_spatial_metadata(
+    payload,
+    is_error,
+):
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="get_debris_by_area",
+                result=payload,
+                is_error=is_error,
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    assert AssistantService._build_visualization(result) is None
+
+
+@pytest.mark.parametrize(
+    "is_valid,has_evidence,requires_clarification",
+    [
+        (False, True, False),
+        (True, False, False),
+        (True, True, True),
+    ],
+)
+def test_service_blocks_unvalidated_visualization(
+    mock_spatial_metadata,
+    is_valid,
+    has_evidence,
+    requires_clarification,
+):
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="get_debris_by_area",
+                result={
+                    "spatial_metadata": mock_spatial_metadata
+                },
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=is_valid,
+            has_evidence=has_evidence,
+            requires_clarification=requires_clarification,
+        ),
+    )
+
+    assert AssistantService._build_visualization(result) is None
+
+
+def test_service_deduplicates_spatial_references(
+    mock_spatial_metadata,
+):
+    tool_result = ToolResult(
+        name="get_debris_by_area",
+        result={
+            "spatial_metadata": mock_spatial_metadata
+        },
+    )
+
+    result = make_result(
+        tool_results=(tool_result, tool_result),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    visualization = AssistantService._build_visualization(
+        result
+    )
+
+    assert visualization is not None
+    assert len(visualization.areas) == 1
+    assert len(visualization.layers) == 1
+    assert len(visualization.limitations) == 1
+    assert len(visualization.metrics) == 4

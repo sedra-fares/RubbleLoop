@@ -568,3 +568,140 @@ def test_response_json_schema():
     assert "answer" in schema["properties"]
     assert "error" in schema["properties"]
     assert "validation" in schema["properties"]
+
+# --------------------------------------------------
+# Spatial visualization contracts — LLM-005
+# --------------------------------------------------
+
+
+def test_response_without_visualization(valid_response):
+    response = AssistantResponse(**valid_response)
+
+    assert response.visualization is None
+
+
+def test_response_with_visualization(valid_response):
+    response = AssistantResponse(
+        **valid_response,
+        visualization={
+            "areas": [
+                {
+                    "area_type": "locality",
+                    "area_code": "MOCK_001",
+                    "name": "Jabalia",
+                }
+            ],
+            "metrics": [
+                {
+                    "label": "Total debris",
+                    "value": 5000,
+                    "unit": "tonnes",
+                }
+            ],
+            "layers": [
+                {
+                    "layer_name": "unep_debris_gaza",
+                    "id_field": "source_fid",
+                    "feature_ids": ["1", "2"],
+                }
+            ],
+            "limitations": ["Synthetic example."],
+        },
+    )
+
+    assert response.visualization is not None
+    assert response.visualization.areas[0].area_code == "MOCK_001"
+    assert response.visualization.metrics[0].value == 5000
+    assert response.visualization.layers[0].feature_ids == ["1", "2"]
+
+
+@pytest.mark.parametrize("value", [None, 0, 5000.5])
+def test_visualization_preserves_metric_values(
+    valid_response,
+    value,
+):
+    response = AssistantResponse(
+        **valid_response,
+        visualization={
+            "metrics": [
+                {
+                    "label": "Debris",
+                    "value": value,
+                    "unit": "tonnes",
+                }
+            ]
+        },
+    )
+
+    assert response.visualization.metrics[0].value == value
+
+
+def test_failed_response_rejects_visualization():
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            success=False,
+            error=AssistantErrorResponse(
+                code="internal_error",
+                message="Example error.",
+                retryable=False,
+            ),
+            visualization={},
+        )
+
+
+@pytest.mark.parametrize(
+    "has_evidence,requires_clarification",
+    [
+        (False, False),
+        (True, True),
+        (False, True),
+    ],
+)
+def test_visualization_requires_validated_evidence(
+    valid_response,
+    has_evidence,
+    requires_clarification,
+):
+    valid_response["validation"] = (
+        AssistantValidationResponse(
+            is_valid=True,
+            has_evidence=has_evidence,
+            requires_clarification=requires_clarification,
+        )
+    )
+
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            **valid_response,
+            visualization={},
+        )
+
+
+def test_visualization_rejects_unknown_fields(valid_response):
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            **valid_response,
+            visualization={"unexpected": True},
+        )
+
+
+def test_visualization_json_round_trip(valid_response):
+    response = AssistantResponse(
+        **valid_response,
+        visualization={
+            "metrics": [
+                {
+                    "label": "Debris",
+                    "value": None,
+                    "unit": "tonnes",
+                }
+            ]
+        },
+    )
+
+    restored = AssistantResponse.model_validate_json(
+        response.model_dump_json()
+    )
+
+    assert restored == response
+    assert restored.visualization.metrics[0].value is None

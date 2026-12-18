@@ -837,3 +837,71 @@ by LLM-004.
 
 Backend integration and final application-level testing remain
 separate activities.
+
+## LLM-005 — Assistant Response Extension
+
+### Overview
+
+The public assistant response supports an optional `visualization` field that preserves structured spatial metadata alongside the natural-language answer.
+
+This extension connects the MCP spatial response contracts introduced in MCP-007 to the public assistant service.
+
+### Visualization Contract
+
+The `AssistantVisualization` schema contains:
+
+| Field | Description |
+|---|---|
+| `areas` | Geographic area references and identifiers |
+| `layers` | Spatial feature references, layer names and identifier fields |
+| `metrics` | Numerical analysis results and units |
+| `limitations` | Relevant data and analysis limitations |
+
+The implementation reuses `SpatialAreaReference`, `SpatialMetric` and `SpatialFeatureReference` from the MCP schemas.
+
+### Metadata Extraction
+
+The assistant service extracts spatial metadata directly from original MCP tool results rather than Gemini-generated text.
+
+The extraction process:
+
+- Requires a valid assistant response with supporting evidence.
+- Excludes failed tool results.
+- Validates spatial metadata against the `SpatialMetadata` schema.
+- Ignores missing or malformed spatial metadata.
+- Preserves missing numerical values as null.
+- Removes identical area references, feature references and limitations.
+- Preserves numerical metrics without aggregation.
+- Suppresses visualization when geographic clarification is required.
+
+### Backward Compatibility
+
+All existing assistant response fields and validation rules remain unchanged.
+
+Ordinary conversations and responses without usable spatial metadata return `visualization: null`.
+
+Failed responses cannot contain visualization data.
+
+No changes to the orchestrator, spatial calculations or external dependencies are required.
+
+### Testing
+
+Added 23 dedicated test cases:
+
+- 11 assistant schema tests.
+- 12 assistant service tests.
+
+The targeted assistant schema and service test suite passed all 172 tests.
+
+All new spatial test fixtures use synthetic data.
+
+### Current Limitations
+
+- Live spatial metadata population depends on MCP-008 and MCP-009.
+- Visualization currently uses current-turn tool results only.
+- Analysis type and per-analysis metric provenance are not yet exposed in the public visualization object.
+- Geographic conversation context will be addressed in LLM-007.
+- Multiple analysis grouping and provenance will be addressed in LLM-008.
+- Additional grounding and fallback behavior will be addressed in LLM-009.
+- Chart definitions and map actions remain pending further contract integration.
+- Live frontend map rendering has not yet been verified.
