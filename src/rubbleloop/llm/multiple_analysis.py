@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 from rubbleloop.llm.error_handling import detect_language
+from rubbleloop.llm.geographic_guard import explicitly_strip_wide
 from rubbleloop.llm.provider import ToolCall, ToolResult
 from rubbleloop.llm.response_validation import (
     NON_ANALYTICAL_TOOLS,
@@ -132,7 +133,8 @@ def collect_analysis_results(
                     and isinstance(result.result, dict)
                     else None
                 ),
-                area=extract_analysis_area(call),
+                area=(AnalysisArea(*result.geographic_scope) if result.geographic_scope
+                      else extract_analysis_area(call)),
             )
         )
 
@@ -403,10 +405,7 @@ def scope_analysis_requirements(
     areas = tuple(dict.fromkeys(required_areas))
 
     # A supporting Gaza lookup is not a request for a city/governorate total.
-    if len(areas) == 1 and re.search(
-        r"\b(?:Gaza-wide|across (?:the )?Gaza(?! (?:City|Governorate))|"
-        r"in (?:the )?Gaza Strip)\b|(?:في|على مستوى) قطاع غزة", question, re.I
-    ):
+    if len(areas) == 1 and explicitly_strip_wide(question):
         return requirements
 
     if question and len(areas) == 1:

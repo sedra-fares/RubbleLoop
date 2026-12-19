@@ -63,6 +63,7 @@ from rubbleloop.llm.multiple_analysis import (
     scope_analysis_requirements,
 )
 from rubbleloop.llm.priority_guard import enforce_priority_scope
+from rubbleloop.llm.neighborhood_ranking import ranking_locality, rank_in_locality
 from rubbleloop.llm.tool_validation import (
     ToolValidationError,
     validate_tool_call,
@@ -612,11 +613,14 @@ class RubbleLoopOrchestrator:
                             current_geographic_context,
                         )
 
-                        payload = await self.mcp_client.call_tool(
-                            session,
-                            call.name,
-                            arguments,
-                        )
+                        locality = ranking_locality(question, call, current_geographic_context)
+                        if locality is None:
+                            payload = await self.mcp_client.call_tool(session, call.name, arguments)
+                        else:
+                            payload = await rank_in_locality(
+                                self.mcp_client, session, locality, arguments.get("limit", 10),
+                                execution_results,
+                            )
                         if call.name == "get_debris_by_area" and arguments.get("area_code"):
                             field = arguments["area_type"] + "_code"
                             rows = payload.get("results")
@@ -631,6 +635,7 @@ class RubbleLoopOrchestrator:
                             name=call.name,
                             result=payload,
                             call_id=call.call_id,
+                            geographic_scope=("locality", locality) if locality is not None else None,
                         )
 
                     except (

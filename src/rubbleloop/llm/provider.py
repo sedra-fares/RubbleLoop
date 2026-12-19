@@ -41,6 +41,7 @@ class ToolResult:
     result: dict[str, Any]
     call_id: str | None = None
     is_error: bool = False
+    geographic_scope: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

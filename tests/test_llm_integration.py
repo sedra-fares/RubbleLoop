@@ -53,9 +53,11 @@ def chat(monkeypatch):
     monkeypatch.setattr(assistant, "get_assistant_service", lambda: service)
     api = TestClient(main.app)
 
-    def ask(question, steps, session=None, answer="Synthetic answer", rejected=()):
+    def ask(question, steps, session=None, answer="Synthetic answer", rejected=(), requested=None):
         client.pending = list(steps)
         calls = tuple(ToolCall(name, args) for name, args, _ in steps) + rejected
+        if requested is not None:
+            calls = requested
         provider.generate_with_tools.side_effect = (
             ([response(calls)] if calls else []) + [response(text=answer)]
         )
@@ -467,4 +469,94 @@ def test_new_locality_follow_up_cannot_use_global_total(chat):
     sid = chat("Show debris in Jabalia", [resolve(), local()])["session_id"]
     result = chat("What about Rafah?", [resolve("Rafah", "fixture-B"), TOTAL], sid)
     assert not result["validation"]["has_evidence"]
+    assert not result["workspace"]
+
+
+def ranking_area(kind, code):
+    return dict(area_type=kind, area_code=code, name_en=code, name_ar=None,
+                governorate_code=None, governorate_name=None)
+
+
+def ranking_inputs():
+    parent = ranking_area("locality", "city-1")
+    member = ranking_area("neighborhood", "inside-1")
+    relationship = {
+        "selected_area": parent, "related_area_type": "neighborhood",
+        "relationship_type": "spatial_intersection", "total_relationships": 1,
+        "dominant_relationships": 1,
+        "results": [{
+            "related_area": member, "locality_code": "city-1", "neighborhood_code": "inside-1",
+            "intersection_m2": 1.0, "neighborhood_area_m2": 2.0,
+            "neighborhood_share_pct": 50.0, "is_dominant": True,
+        }],
+        "limitations": [],
+    }
+    full = {
+        "area_type": "neighborhood", "area_code": None, "unit": "metric tonnes",
+        "source": "Synthetic", "method": "Synthetic", "total_available_areas": 2,
+        "returned_areas": 2, "limitations": [],
+        "results": [
+            dict(neighborhood_code=code, Neighbourh=code, area_km2=1.0, debris_tonnes=tonnes,
+                 intersecting_debris_cells=1, debris_intersection_area_m2=1.0,
+                 debris_tonnes_per_km2=tonnes)
+            for code, tonnes in [("outside-1", 900.0), ("inside-1", 10.0)]
+        ],
+    }
+    return relationship, full
+
+
+@pytest.mark.parametrize("question", [
+    "Which neighborhood has the most debris in Gaza City?",
+    "وين اكتر منطقة فيها ركام بمدينة غزة؟",
+])
+def test_city_ranking_scopes_results_before_limit_and_matches_delivery(chat, question):
+    rel, full = ranking_inputs()
+    from rubbleloop.llm.geographic_guard import enforce_resolution_scope
+    args = enforce_resolution_scope(question, ToolCall("resolve_location", {"name": "Gaza"})).arguments
+    lookup = ("resolve_location", args, {
+        "status": "resolved", "matches": [ranking_area("locality", "city-1")],
+    })
+    relation = ("get_area_relationships", {"area_type": "locality", "area_code": "city-1"}, rel)
+    requested = (*[ToolCall(name, args) for name, args, _ in (lookup, relation)],
+                 ToolCall("get_debris_by_area", {"area_type": "neighborhood", "limit": 1}))
+    result = chat(question, [lookup, relation, (
+        "get_debris_by_area", {"area_type": "neighborhood", "limit": 193}, full,
+    )], requested=requested, answer="The neighborhood estimate is 10 metric tonnes.")
+    assert result["validation"]["has_evidence"], result
+    if result["analysis_coverage"]:
+        assert result["analysis_coverage"]["status"] == "complete"
+    areas = result["analyses"][0]["areas"]
+    assert [(area["area_type"], area["area_code"]) for area in areas] == [
+        ("locality", "city-1"), ("neighborhood", "inside-1"),
+    ]
+    assert [i["reference_index"] for i in result["workspace"]["groups"][0]["areas"]] == [0, 1]
+    assert "outside-1" not in str(chat.provider.generate_with_tools.call_args.args[0])
+
+    # Follow-up needs no new resolve or prompted relationship lookup.
+    follow = chat("What about the top two?", [
+        relation, ("get_debris_by_area", {"area_type": "neighborhood", "limit": 193}, full),
+    ], session=result["session_id"], requested=(
+        ToolCall("get_debris_by_area", {"area_type": "neighborhood", "limit": 2}),
+    ), answer="The neighborhood estimate is 10 metric tonnes.")
+    assert follow["analyses"][0]["areas"] == areas
+
+
+@pytest.mark.parametrize("question", ["Rank debris neighborhoods across Gaza",
+                                      "رتّب أحياء الركام على مستوى قطاع غزة"])
+def test_strip_ranking_keeps_global_scope_with_prior_locality(chat, question):
+    sid = chat("Show debris in Jabalia", [resolve(), local()])["session_id"]
+    _, full = ranking_inputs()
+    result = chat(question, [("get_debris_by_area", {"area_type": "neighborhood"}, full)], sid)
+    assert result["validation"]["has_evidence"]
+
+
+def test_locality_ranking_with_failed_relationships_never_calls_global_tool(chat):
+    relation_args = {"area_type": "locality", "area_code": "fixture-A"}
+    result = chat("Which neighborhood in this locality has the most debris?", [
+        resolve(), ("get_area_relationships", relation_args, None),
+    ], requested=(
+        ToolCall("resolve_location", {"name": "Jabalia", "area_type": "locality"}),
+        ToolCall("get_debris_by_area", {"area_type": "neighborhood", "limit": 1}),
+    ))
+    assert result["analyses"][0]["status"] == "failed"
     assert not result["workspace"]
