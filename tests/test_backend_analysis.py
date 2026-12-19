@@ -303,6 +303,95 @@ def test_priority_geojson_endpoint(monkeypatch):
     assert feature["properties"]["priority_rank"] == 1
 
 
+
+def test_priority_geojson_normalizes_join_ids(monkeypatch):
+    priority_result = {
+        "priority_by_residential_area": [
+            {
+                "osm_id": "101",
+                "priority_score": 85.5,
+                "priority_rank": 1,
+            }
+        ]
+    }
+
+    residential = gpd.GeoDataFrame(
+        {"osm_id": [101], "name": ["Test Area"]},
+        geometry=[
+            Polygon([
+                (34.4, 31.4),
+                (34.5, 31.4),
+                (34.5, 31.5),
+                (34.4, 31.5),
+                (34.4, 31.4),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_priority_scoring",
+        lambda root: priority_result,
+    )
+    monkeypatch.setattr(
+        analysis,
+        "load_vector_layer",
+        lambda *args, **kwargs: residential.copy(),
+    )
+
+    response = client.get("/analysis/priority/geojson")
+
+    assert response.status_code == 200
+    feature = response.json()["features"][0]
+    assert feature["properties"]["osm_id"] == 101
+    assert feature["properties"]["priority_score"] == 85.5
+
+
+def test_priority_geojson_rejects_unmatched_residential_area(monkeypatch):
+    priority_result = {
+        "priority_by_residential_area": [
+            {
+                "osm_id": "101",
+                "priority_score": 85.5,
+                "priority_rank": 1,
+            }
+        ]
+    }
+
+    residential = gpd.GeoDataFrame(
+        {"osm_id": ["102"], "name": ["Unmatched Area"]},
+        geometry=[
+            Polygon([
+                (34.4, 31.4),
+                (34.5, 31.4),
+                (34.5, 31.5),
+                (34.4, 31.5),
+                (34.4, 31.4),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_priority_scoring",
+        lambda root: priority_result,
+    )
+    monkeypatch.setattr(
+        analysis,
+        "load_vector_layer",
+        lambda *args, **kwargs: residential.copy(),
+    )
+
+    response = client.get("/analysis/priority/geojson")
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "Unable to generate priority GeoJSON."
+    }
+
+
 def test_buildings_geojson_endpoint(monkeypatch):
     buildings = gpd.GeoDataFrame(
         {
@@ -424,8 +513,26 @@ def test_hotspots_geojson_endpoint(monkeypatch):
     assert first["properties"]["total_debris_tonnes"] == 300.0
 
     assert first["geometry"]["type"] in ("Polygon", "MultiPolygon")
+    first_geometry = shape(first["geometry"])
+    assert first_geometry.is_valid
+    assert first_geometry.equals(
+        debris.loc[[1, 2]].geometry.union_all()
+    )
 
-    assert shape(first["geometry"]).is_valid
+    second = next(
+        feature for feature in features
+        if feature["properties"]["cluster_id"] == 1
+    )
+    second_geometry = shape(second["geometry"])
+    assert second_geometry.is_valid
+    assert second_geometry.equals(
+        debris.loc[[3]].geometry.union_all()
+    )
+
+    assert {
+        feature["properties"]["cluster_id"]
+        for feature in features
+    } == {0, 1}
 
 
 def test_roads_geojson_endpoint(monkeypatch):
