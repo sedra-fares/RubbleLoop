@@ -21,6 +21,12 @@ from rubbleloop.analysis.population_exposure import analyze_population_exposure
 from rubbleloop.analysis.priority_scoring import analyze_priority_scoring
 from rubbleloop.analysis.residential_exposure import analyze_residential_exposure
 from rubbleloop.data_access.spatial import load_vector_layer
+import geopandas as gpd
+
+from rubbleloop.analysis.road_proximity_damage import (
+    analyze_road_proximity_damage,
+    load_road_and_building_layers,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -109,6 +115,121 @@ def get_building_damage_statistics() -> dict[str, Any]:
 
     return _run_analysis(analyze_building_damage_distribution)
 
+@router.get("/buildings/geojson")
+def get_buildings_geojson() -> dict[str, Any]:
+    """Return building damage attributes with their spatial geometries."""
+
+    try:
+        buildings = load_vector_layer(
+            PROJECT_ROOT,
+            "unosat_buildings_gaza",
+            columns=[
+                "OBJECTID",
+                "SiteID",
+                "Main_Damage_Site_Class_13",
+                "Governorate",
+                "Municipality",
+            ],
+        )
+
+        if buildings.empty:
+            raise ValueError("Building layer is empty.")
+
+        if buildings["OBJECTID"].isna().any():
+            raise ValueError("Missing building OBJECTID values.")
+
+        if buildings["OBJECTID"].duplicated().any():
+            raise ValueError("Duplicate building OBJECTID values.")
+
+        buildings.geometry = buildings.geometry.force_2d()
+        buildings = buildings.to_crs("EPSG:4326")
+
+        geojson = json.loads(
+            buildings.to_json(na="null", drop_id=False)
+        )
+
+        return {
+            "type": "FeatureCollection",
+            "features": geojson["features"],
+            "layer_name": "building_damage",
+            "feature_count": len(geojson["features"]),
+            "truncated": False,
+        }
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required spatial dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate buildings GeoJSON")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate buildings GeoJSON.",
+        ) from exc
+
+@router.get("/roads/geojson")
+def get_roads_geojson(
+    distance_m: float = Query(
+        default=100.0,
+        gt=0,
+        allow_inf_nan=False,
+    ),
+) -> dict[str, Any]:
+    """Return road damage and nearby building counts with geometries."""
+
+    try:
+        roads, buildings = load_road_and_building_layers(PROJECT_ROOT)
+
+        road_analysis = analyze_road_proximity_damage(
+            roads,
+            buildings,
+            distance_m,
+        )
+
+        if road_analysis.empty:
+            raise ValueError("Road analysis returned no features.")
+
+        if road_analysis["OBJECTID"].isna().any():
+            raise ValueError("Missing road OBJECTID values.")
+
+        if road_analysis["OBJECTID"].duplicated().any():
+            raise ValueError("Duplicate road OBJECTID values.")
+
+        road_analysis.geometry = road_analysis.geometry.force_2d()
+        road_analysis = road_analysis.to_crs("EPSG:4326")
+
+        geojson = json.loads(
+            road_analysis.to_json(
+                na="null",
+                drop_id=False,
+            )
+        )
+
+        return {
+            "type": "FeatureCollection",
+            "features": geojson["features"],
+            "layer_name": "road_damage_proximity",
+            "feature_count": len(geojson["features"]),
+            "distance_m": distance_m,
+            "truncated": False,
+        }
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required spatial dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate roads GeoJSON")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate roads GeoJSON.",
+        ) from exc
 
 @router.get("/hotspots")
 def get_debris_hotspots(
