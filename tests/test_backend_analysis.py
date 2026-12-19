@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from rasterio.crs import CRS
 
 from rubbleloop.backend import analysis, main
-
+from shapely.geometry import Point, LineString
 
 client = TestClient(main.app)
 
@@ -301,3 +301,117 @@ def test_priority_geojson_endpoint(monkeypatch):
     assert feature["properties"]["osm_id"] == "101"
     assert feature["properties"]["priority_score"] == 85.5
     assert feature["properties"]["priority_rank"] == 1
+
+
+def test_buildings_geojson_endpoint(monkeypatch):
+    buildings = gpd.GeoDataFrame(
+        {
+            "OBJECTID": [1],
+            "SiteID": ["SITE-001"],
+            "Main_Damage_Site_Class_13": ["Severe"],
+            "Governorate": ["Gaza"],
+            "Municipality": ["Gaza City"],
+        },
+        geometry=[
+            Point(34.45, 31.5, 10),
+        ],
+        crs="EPSG:4326",
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "load_vector_layer",
+        lambda *args, **kwargs: buildings.copy(),
+    )
+
+    response = client.get("/analysis/buildings/geojson")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "building_damage"
+    assert result["feature_count"] == 1
+
+    feature = result["features"][0]
+
+    assert feature["geometry"]["type"] == "Point"
+    assert feature["geometry"]["coordinates"] == [34.45, 31.5]
+
+    assert feature["properties"]["OBJECTID"] == 1
+    assert feature["properties"]["SiteID"] == "SITE-001"
+    assert (
+        feature["properties"]["Main_Damage_Site_Class_13"]
+        == "Severe"
+    )
+
+
+def test_roads_geojson_endpoint(monkeypatch):
+    roads = gpd.GeoDataFrame(
+        {
+            "OBJECTID": [10],
+            "road_length_m": [150.0],
+            "road_type": ["Primary"],
+            "road_damage_code": ["Damaged"],
+            "nearby_building_count": [4],
+        },
+        geometry=[
+            LineString([
+                (34.4, 31.4),
+                (34.5, 31.5),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    calls = []
+
+    monkeypatch.setattr(
+        analysis,
+        "load_road_and_building_layers",
+        lambda root: ("roads", "buildings"),
+    )
+
+    def fake_analysis(roads_arg, buildings_arg, distance_m):
+        calls.append(distance_m)
+        return roads.copy()
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_road_proximity_damage",
+        fake_analysis,
+    )
+
+    response = client.get("/analysis/roads/geojson")
+
+    assert response.status_code == 200
+    assert calls == [100.0]
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "road_damage_proximity"
+    assert result["feature_count"] == 1
+    assert result["distance_m"] == 100.0
+
+    feature = result["features"][0]
+
+    assert feature["geometry"]["type"] == "LineString"
+    assert feature["properties"]["OBJECTID"] == 10
+    assert feature["properties"]["road_length_m"] == 150.0
+    assert feature["properties"]["road_type"] == "Primary"
+    assert feature["properties"]["road_damage_code"] == "Damaged"
+    assert feature["properties"]["nearby_building_count"] == 4
+
+
+@pytest.mark.parametrize(
+    "distance",
+    ["0", "-10", "nan", "inf"],
+)
+def test_invalid_road_distance(distance):
+    response = client.get(
+        f"/analysis/roads/geojson?distance_m={distance}"
+    )
+
+    assert response.status_code == 422
