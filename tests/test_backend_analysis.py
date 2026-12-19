@@ -496,3 +496,62 @@ def test_invalid_road_distance(distance):
     )
 
     assert response.status_code == 422
+
+def test_population_exposure_geojson_endpoint(monkeypatch, tmp_path):
+    import json
+
+    output_dir = tmp_path / "data" / "processed"
+    output_dir.mkdir(parents=True)
+
+    geojson = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {
+                    "osm_id": "101",
+                    "estimated_population": 5484.25,
+                    "valid_pixel_count": 53,
+                },
+                "geometry": {
+                    "type": "MultiPolygon",
+                    "coordinates": [[[
+                        [34.4, 31.4],
+                        [34.5, 31.4],
+                        [34.5, 31.5],
+                        [34.4, 31.4],
+                    ]]],
+                },
+            }
+        ],
+    }
+
+    output_path = output_dir / "residential_population_exposure.geojson"
+    output_path.write_text(json.dumps(geojson), encoding="utf-8")
+
+    monkeypatch.setattr(analysis, "PROJECT_ROOT", tmp_path)
+
+    def unexpected_analysis(*args, **kwargs):
+        raise AssertionError("Population analysis must not be rerun.")
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_population_exposure",
+        unexpected_analysis,
+    )
+
+    response = client.get("/analysis/population-exposure/geojson")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "residential_population_exposure"
+    assert result["feature_count"] == 1
+    assert result["truncated"] is False
+
+    feature = result["features"][0]
+    assert feature["properties"]["osm_id"] == "101"
+    assert feature["properties"]["estimated_population"] == 5484.25
+    assert feature["geometry"]["type"] == "MultiPolygon"
