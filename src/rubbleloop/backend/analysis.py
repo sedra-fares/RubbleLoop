@@ -440,6 +440,53 @@ def get_population_exposure() -> dict[str, Any]:
     return _run_analysis(analyze_population_exposure)
 
 
+
+@router.get("/population-exposure/geojson")
+def get_population_exposure_geojson() -> dict[str, Any]:
+    """Return precomputed residential population estimates with geometries."""
+
+    output_path = PROJECT_ROOT / "data/processed/residential_population_exposure.geojson"
+
+    try:
+        with output_path.open(encoding="utf-8") as file:
+            geojson = json.load(file)
+
+        if geojson.get("type") != "FeatureCollection":
+            raise ValueError("Population exposure output is not a FeatureCollection.")
+
+        features = geojson.get("features")
+        if not isinstance(features, list):
+            raise ValueError("Population exposure features are missing or invalid.")
+
+        return {
+            "type": "FeatureCollection",
+            "features": features,
+            "layer_name": "residential_population_exposure",
+            "feature_count": len(features),
+            "truncated": False,
+        }
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Precomputed population exposure dataset is unavailable.",
+        ) from exc
+
+    except (json.JSONDecodeError, ValueError) as exc:
+        logger.exception("Invalid population exposure GeoJSON")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to read population exposure GeoJSON.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to load population exposure GeoJSON")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to load population exposure GeoJSON.",
+        ) from exc
+
+
 @router.get("/priority")
 def get_priority_ranking() -> dict[str, Any]:
     """Return relative residential-area priority scores and ranks."""
