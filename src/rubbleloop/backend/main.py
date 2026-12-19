@@ -17,6 +17,7 @@ from rubbleloop.backend.schemas import (
 
 from rubbleloop.backend.analysis import router as analysis_router
 from rubbleloop.backend.assistant import router as assistant_router
+from rubbleloop.backend.workspace import router as workspace_router
 
 import logging
 
@@ -46,6 +47,7 @@ app = FastAPI(
 app.include_router(areas_router)
 app.include_router(analysis_router)
 app.include_router(assistant_router)
+app.include_router(workspace_router)
 
 def _serialize_spatial_attribute(value):
     """Compatibility wrapper for shared spatial JSON serialization."""

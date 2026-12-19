@@ -440,3 +440,122 @@ python -m pytest tests/test_backend_assistant.py -v
 
 Automated backend assistant tests use simulated responses
 without consuming Gemini API quota.
+
+## Phase 5 AI Spatial Workspace API (BE-006–BE-014)
+
+See [workspace API contract](workspace_api_contract.md) for the additive
+contract, integration responsibilities and pending decisions. Existing
+endpoints and assistant request/session semantics remain available.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/assistant/ask` | Existing response plus optional workspace delivery instructions |
+| POST | `/workspace/features` | Resolve exact approved source or derived feature IDs |
+| GET | `/workspace/overview` | Current compact overview metrics with per-section status |
+| GET | `/workspace/sources` | Source editions, methodology, units and limitations |
+| GET | `/areas/geometry` | Exact governorate, locality or neighborhood boundary |
+| GET | `/layers/{layer_name}/features` | Existing manual geographic/bounding-box exploration |
+
+### Rendering the assistant result
+
+1. Check the HTTP status, `success`, validation and coverage information.
+2. If `workspace` is null, do not invent a map result. Otherwise iterate
+   over its groups. A null analysis_id refers to `visualization`; a non-null
+   analysis_id refers to the matching available object in `analyses`.
+3. Render that object's existing metrics/limitations. For each instruction,
+   look up its `reference_index` in the corresponding `areas` or `layers`
+   array. Only call registered ready instructions. Show unsupported reasons.
+4. Request boundaries with the referenced area_type/area_code and exact
+   features with the referenced layer_name/id_field/feature_ids.
+5. Respect pagination and missing IDs; fit the map to the geometries actually
+   returned. For several groups keep the statistics and map results separate.
+6. Use source_ids to look up metadata from /workspace/sources. Source
+   associations are documented input datasets, not a guarantee that every
+   natural-language claim is independently verified.
+
+Synthetic examples in `tests/fixtures/backend_workspace_responses.json`
+are complete validated HTTP response shapes. They must not be shown as true
+dataset values. The earlier illustrative geoai_responses.json remains
+unchanged until INT-001 team alignment.
+
+### Exact geometry selection
+
+Example using a **synthetic** native FID:
+
+```json
+{
+  "layer_name": "unep_debris_gaza",
+  "id_field": "fid",
+  "feature_ids": ["11", "21"],
+  "limit": 500,
+  "offset": 0
+}
+```
+
+IDs are case-sensitive strings; the API matches them exactly. A request may
+include at most 5,000 distinct IDs and return at most 500 features per page.
+Response contains `type`, `layer_name`, `crs`, `features`, `feature_count`,
+`matched_count`, `truncated`, `offset`, `next_offset`,
+`missing_feature_ids`, `bounds` and `source_ids`.
+Bounds are `{west,south,east,north}` in EPSG:4326, or null; the bounds
+describe only the returned page. A point may have equal west/east or
+south/north. Continue with next_offset until null. Send the same ID
+selection and parameters for every page.
+
+Supported raw ID fields include native processed GeoPackage `fid`,
+`feature_id` (the canonical Feature.id from the shared serializer), exact
+`OBJECTID`, `osm_id`, and `adm1_pcode` for appropriate source layers.
+`source_id` for debris is its native FID; `source_fid` is also accepted
+for ordinary raw layers where it unambiguously means the native FID. For
+facility layers use `fid` or the canonical composite `feature_id`:
+the original source_fid attribute alone is ambiguous.
+
+Derived selectors:
+
+| Layer name | ID field | Required parameters |
+|---|---|---|
+| residential_priority | osm_id | none (existing fixed global scoring) |
+| residential_population_exposure | osm_id | none (existing precomputed export) |
+| debris_hotspots | cluster_id | eps and min_samples |
+| debris_clusters | source_fid (native FID) | eps and min_samples |
+| road_damage_proximity | OBJECTID | distance_m |
+| population_near_debris_exposure | feature_id | distance_m |
+
+The final row uses the canonical composite ID emitted by the existing
+population-near-debris GeoJSON producer. For derived selectors, the
+parameters must match the original analysis; the API cannot prove that a
+manual client supplied the original parameters. The current assistant
+reference model has no parameter or snapshot handle, so automatic delivery
+of parameter-dependent results remains unsupported until the upstream
+contract carries this context. Never fall back to default parameters for
+an assistant cluster ID.
+
+Unknown layers return 404, invalid identifiers/parameters 422, missing
+datasets 503, and processing or ambiguous source identifiers 500. An empty
+selection of matches is HTTP 200 with zero feature_count; unmatched IDs
+remain explicit. A valid DBSCAN result with no clusters returns empty
+hotspot GeoJSON. These rules do not change assistant error status mapping.
+
+### Performance / operational limits
+
+The assistant API returns compact instructions, not geometry. The raw
+reference endpoint scans identifier attributes and loads full geometry only
+for requested page FIDs. It does not cache geometry across requests.
+Derived endpoints reuse the existing analysis producers, which may still
+recalculate or load a full analysis internally; a future result/snapshot
+handle would avoid repeated work while preserving analysis identity.
+Pages assume unchanged processed datasets. Counts of facility points and
+polygons are separate representations, not a unique facility total.
+Overview missing sections are explicit; statistics are estimates and
+assessments, not live observations. Raw data and Gemini credentials are
+not part of the repository.
+
+### Validation
+
+```powershell
+python -m pytest tests/test_backend_workspace.py tests/test_backend_assistant.py tests/test_backend_spatial.py tests/test_backend_areas.py tests/test_backend_analysis.py tests/test_spatial_data_access.py -q
+```
+
+The workspace tests include synthetic API and GeoPackage fixtures and
+do not consume Gemini quota. Live dataset and end-to-end assistant/map
+consistency still require INT-002/INT-003 with final teammate changes.

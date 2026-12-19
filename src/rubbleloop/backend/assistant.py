@@ -4,6 +4,7 @@
 from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, Response
+from pydantic import model_validator
 
 from rubbleloop.llm import (
     AssistantRequest,
@@ -11,6 +12,41 @@ from rubbleloop.llm import (
     AssistantService,
     SessionNotFoundError,
 )
+
+
+from rubbleloop.backend.workspace_delivery import build_workspace_delivery
+from rubbleloop.backend.workspace_schemas import WorkspaceDelivery
+
+
+class WorkspaceAssistantResponse(AssistantResponse):
+    """HTTP-only additive delivery metadata; the LLM service remains unchanged."""
+
+    workspace: WorkspaceDelivery | None = None
+
+    @model_validator(mode="after")
+    def validate_workspace(self):
+        if self.workspace is None:
+            return self
+        if (
+            not self.success or self.validation is None
+            or not self.validation.is_valid or not self.validation.has_evidence
+            or self.validation.requires_clarification
+        ):
+            raise ValueError("Workspace delivery requires grounded evidence.")
+        by_id = {item.analysis_id: item for item in self.analyses if item.status == "available"}
+        seen = set()
+        for group in self.workspace.groups:
+            if group.analysis_id in seen:
+                raise ValueError("Duplicate workspace group.")
+            seen.add(group.analysis_id)
+            original = self.visualization if group.analysis_id is None else by_id.get(group.analysis_id)
+            if original is None:
+                raise ValueError("Workspace group must refer to available analysis data.")
+            if {item.reference_index for item in group.areas} != set(range(len(original.areas))):
+                raise ValueError("Workspace area instructions do not match their references.")
+            if {item.reference_index for item in group.layers} != set(range(len(original.layers))):
+                raise ValueError("Workspace layer instructions do not match their references.")
+        return self
 
 
 router = APIRouter(
@@ -55,7 +91,7 @@ async def assistant_health():
 
 @router.post(
     "/ask",
-    response_model=AssistantResponse,
+    response_model=WorkspaceAssistantResponse,
 )
 async def ask_assistant(
     request: AssistantRequest,
@@ -79,7 +115,10 @@ async def ask_assistant(
             500,
         )
 
-    return result
+    return WorkspaceAssistantResponse(
+        **result.model_dump(),
+        workspace=build_workspace_delivery(result),
+    )
 
 
 @router.post("/sessions/{session_id}/reset")

@@ -122,11 +122,29 @@ def list_available_layers(repository_root):
     return {name: name in present for name in _approved_layers(config)}
 
 
-def load_vector_layer(repository_root, layer_name, *, bbox=None, columns=None):
-    """Read one layer, using an XY bbox in its native CRS and retaining IDs."""
+def load_vector_layer(
+    repository_root, layer_name, *, bbox=None, columns=None,
+    fids=None, read_geometry=True,
+):
+    """Read an approved layer, retaining source IDs and native GeoPackage FIDs.
+
+    The keyword-only options allow exact native-FID reads and attribute-only
+    scans without changing the default behaviour of existing callers.
+    """
     path = _vector_path(repository_root, layer_name)
     if bbox is not None:
         bbox = _checked_bounds(bbox, "bbox")
+    options = {}
+    if fids is not None:
+        if bbox is not None:
+            raise ValueError("Use either native FIDs or bbox filtering.")
+        if not isinstance(fids, Sequence) or isinstance(fids, (str, bytes)) or not fids:
+            raise ValueError("fids must be a nonempty sequence of integer FIDs.")
+        if any(type(fid) is not int for fid in fids) or len(set(fids)) != len(fids):
+            raise ValueError("Native FIDs must be unique integers.")
+        options["fids"] = list(fids)
+    if not read_geometry:
+        options["read_geometry"] = False
     info = _vector_info(path, layer_name)
     required_ids = _SOURCE_IDS.get(layer_name, ())
     missing_ids = set(required_ids) - set(info["fields"])
@@ -134,7 +152,7 @@ def load_vector_layer(repository_root, layer_name, *, bbox=None, columns=None):
         raise ValueError(f"{layer_name!r} is missing source identifier columns: {', '.join(sorted(missing_ids))}")
     if columns is not None:
         columns = _selected_fields(columns, info, required_ids)
-    return pyogrio.read_dataframe(path, layer=layer_name, bbox=bbox, columns=columns, fid_as_index=True)
+    return pyogrio.read_dataframe(path, layer=layer_name, bbox=bbox, columns=columns, fid_as_index=True, **options)
 
 
 def get_vector_info(repository_root, layer_name):

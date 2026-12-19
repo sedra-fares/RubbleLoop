@@ -1,0 +1,396 @@
+{
+  "mock": true,
+  "description": "Synthetic API fixtures; never display as real dataset values.",
+  "scenarios": {
+    "debris": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Mock debris analysis.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": true,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": {
+          "areas": [
+            {
+              "area_type": "locality",
+              "area_code": "MOCK_001",
+              "name": "Mock locality"
+            }
+          ],
+          "layers": [
+            {
+              "layer_name": "unep_debris_gaza",
+              "id_field": "fid",
+              "feature_ids": [
+                "11",
+                "21"
+              ]
+            }
+          ],
+          "metrics": [
+            {
+              "label": "Estimated debris",
+              "value": 100,
+              "unit": "metric tonnes"
+            }
+          ],
+          "limitations": [
+            "Synthetic data only."
+          ]
+        },
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": {
+          "schema_version": "1.0",
+          "groups": [
+            {
+              "analysis_id": null,
+              "areas": [
+                {
+                  "reference_index": 0,
+                  "status": "ready",
+                  "endpoint": "/areas/geometry",
+                  "method": "GET",
+                  "reason": null
+                }
+              ],
+              "layers": [
+                {
+                  "reference_index": 0,
+                  "status": "ready",
+                  "endpoint": "/workspace/features",
+                  "method": "POST",
+                  "reason": null
+                }
+              ],
+              "map_action": "focus_results",
+              "source_ids": [
+                "pcbs_localities",
+                "unep"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "hotspots_missing_parameters": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Mock hotspot analysis.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": true,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": {
+          "areas": [],
+          "layers": [
+            {
+              "layer_name": "debris_hotspots",
+              "id_field": "cluster_id",
+              "feature_ids": [
+                "3"
+              ]
+            }
+          ],
+          "metrics": [],
+          "limitations": []
+        },
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": {
+          "schema_version": "1.0",
+          "groups": [
+            {
+              "analysis_id": null,
+              "areas": [],
+              "layers": [
+                {
+                  "reference_index": 0,
+                  "status": "unsupported",
+                  "endpoint": null,
+                  "method": null,
+                  "reason": "The exact analysis parameters are required for derived geometry."
+                }
+              ],
+              "map_action": "none",
+              "source_ids": [
+                "unep"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "multiple_analyses": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Mock comparison.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": true,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": null,
+        "analyses": [
+          {
+            "analysis_id": "mock-1",
+            "tool_name": "get_debris_by_area",
+            "status": "available",
+            "areas": [
+              {
+                "area_type": "locality",
+                "area_code": "MOCK_001",
+                "name": "Mock locality"
+              }
+            ],
+            "metrics": [
+              {
+                "label": "Estimated debris",
+                "value": 100,
+                "unit": "metric tonnes"
+              }
+            ],
+            "layers": [
+              {
+                "layer_name": "unep_debris_gaza",
+                "id_field": "fid",
+                "feature_ids": [
+                  "11",
+                  "21"
+                ]
+              }
+            ],
+            "limitations": []
+          },
+          {
+            "analysis_id": "mock-2",
+            "tool_name": "get_road_damage",
+            "status": "unavailable",
+            "areas": [],
+            "metrics": [],
+            "layers": [],
+            "limitations": [
+              "Synthetic unavailable result."
+            ]
+          }
+        ],
+        "analysis_coverage": null,
+        "workspace": {
+          "schema_version": "1.0",
+          "groups": [
+            {
+              "analysis_id": "mock-1",
+              "areas": [
+                {
+                  "reference_index": 0,
+                  "status": "ready",
+                  "endpoint": "/areas/geometry",
+                  "method": "GET",
+                  "reason": null
+                }
+              ],
+              "layers": [
+                {
+                  "reference_index": 0,
+                  "status": "ready",
+                  "endpoint": "/workspace/features",
+                  "method": "POST",
+                  "reason": null
+                }
+              ],
+              "map_action": "focus_results",
+              "source_ids": [
+                "pcbs_localities",
+                "unep"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "priority": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Mock priority score.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": true,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": {
+          "areas": [],
+          "layers": [
+            {
+              "layer_name": "residential_priority",
+              "id_field": "osm_id",
+              "feature_ids": [
+                "MOCK_OSM"
+              ]
+            }
+          ],
+          "metrics": [
+            {
+              "label": "Priority score",
+              "value": 85,
+              "unit": "score out of 100"
+            }
+          ],
+          "limitations": []
+        },
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": {
+          "schema_version": "1.0",
+          "groups": [
+            {
+              "analysis_id": null,
+              "areas": [],
+              "layers": [
+                {
+                  "reference_index": 0,
+                  "status": "ready",
+                  "endpoint": "/workspace/features",
+                  "method": "POST",
+                  "reason": null
+                }
+              ],
+              "map_action": "focus_results",
+              "source_ids": [
+                "osm",
+                "unep",
+                "unosat_buildings",
+                "worldpop"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "conversation": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Hello.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": false,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": null,
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": null
+      }
+    },
+    "clarification": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: Which locality?",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": false,
+          "requires_clarification": true,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": null,
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": null
+      }
+    },
+    "empty": {
+      "http_status": 200,
+      "response": {
+        "success": true,
+        "session_id": "MOCK_SESSION",
+        "answer": "Synthetic: No matching result.",
+        "model": "mock",
+        "provider": "mock",
+        "tools_used": [],
+        "rounds": 1,
+        "validation": {
+          "is_valid": true,
+          "has_evidence": false,
+          "requires_clarification": false,
+          "warnings": []
+        },
+        "error": null,
+        "visualization": null,
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": null
+      }
+    },
+    "error": {
+      "http_status": 503,
+      "response": {
+        "success": false,
+        "session_id": null,
+        "answer": null,
+        "model": null,
+        "provider": null,
+        "tools_used": [],
+        "rounds": 0,
+        "validation": null,
+        "error": {
+          "code": "service_unavailable",
+          "message": "Synthetic unavailable service.",
+          "retryable": true
+        },
+        "visualization": null,
+        "analyses": [],
+        "analysis_coverage": null,
+        "workspace": null
+      }
+    }
+  }
+}
