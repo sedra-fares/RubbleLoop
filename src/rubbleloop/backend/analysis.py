@@ -15,10 +15,14 @@ from rubbleloop.analysis.building_damage_distribution import analyze_building_da
 from rubbleloop.analysis.debris_clustering import analyze_debris_clustering
 from rubbleloop.analysis.debris_distribution import analyze_debris_distribution
 from rubbleloop.analysis.population_exposure import analyze_population_exposure
+from rubbleloop.analysis.population_near_debris import analyze_population_near_debris
 from rubbleloop.analysis.priority_scoring import analyze_priority_scoring
 from rubbleloop.analysis.residential_exposure import analyze_residential_exposure
 from rubbleloop.data_access.spatial import load_vector_layer
-from rubbleloop.backend.serialization import json_safe
+from rubbleloop.backend.serialization import (
+    json_safe,
+    serialize_feature_collection,
+)
 
 from rubbleloop.analysis.road_proximity_damage import (
     analyze_road_proximity_damage,
@@ -454,6 +458,39 @@ def get_population_exposure_geojson() -> dict[str, Any]:
         raise HTTPException(
             status_code=500,
             detail="Unable to load population exposure GeoJSON.",
+        ) from exc
+
+
+
+@router.get("/population-near-debris/geojson")
+def get_population_near_debris_geojson(
+    distance_m: float = Query(default=100.0, gt=0, allow_inf_nan=False),
+) -> dict[str, Any]:
+    """Return dissolved debris-buffer geometry and population statistics."""
+
+    try:
+        exposure = analyze_population_near_debris(
+            PROJECT_ROOT,
+            distance_m=distance_m,
+        )
+
+        return serialize_feature_collection(
+            exposure,
+            layer_name="population_near_debris_exposure",
+            id_fields=("layer", "distance_m"),
+        )
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required population exposure dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate population-near-debris GeoJSON")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate population-near-debris GeoJSON.",
         ) from exc
 
 
