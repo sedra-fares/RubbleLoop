@@ -2,13 +2,28 @@
 
 import asyncio
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from rubbleloop.llm.response_validation import (
     ResponseValidation,
     validate_response,
 )
-from rubbleloop.llm.grounding import apply_grounding_fallback
+
+from rubbleloop.llm.spatial_routing import (
+    build_spatial_routing_guidance,
+    build_contextual_routing_guidance,
+    apply_spatial_routing_fallback,
+    should_apply_spatial_routing_fallback,
+    build_historical_reuse_guidance,
+)
+
+from rubbleloop.llm.spatial_routing import (
+    build_spatial_routing_guidance,
+)
+from rubbleloop.llm.grounding import (
+    apply_grounding_fallback,
+    has_unavailable_analysis,
+)
 from rubbleloop.llm.geographic_context import (
     GeographicContext,
     update_geographic_context,
@@ -272,6 +287,29 @@ class RubbleLoopOrchestrator:
 
         question = question.strip()
 
+
+        routing_guidance = build_spatial_routing_guidance(
+    question
+)
+
+        contextual_guidance = build_contextual_routing_guidance(
+    question,
+    context,
+)
+
+        historical_guidance = build_historical_reuse_guidance(
+    question,
+    context,
+)
+
+        system_instruction = (
+    SYSTEM_INSTRUCTION
+    + routing_guidance
+    + contextual_guidance
+    + historical_guidance
+)
+
+
         if context is not None and not isinstance(
             context, ConversationContext
         ):
@@ -318,30 +356,64 @@ class RubbleLoopOrchestrator:
                 1, self.max_rounds + 1
             ):
                 response, raw_content = await asyncio.to_thread(
-                    self.provider.generate_with_tools,
-                    contents,
-                    tools,
-                    system_instruction=SYSTEM_INSTRUCTION,
-                )
+    self.provider.generate_with_tools,
+    contents,
+    tools,
+    system_instruction=system_instruction,
+)
 
                 # Preserve original model content, including
                 # provider-specific function-call metadata.
                 contents.append(raw_content)
 
+
                 if not response.requires_tool_execution:
+                    current_results = tuple(execution_results)
+
                     grounded_answer = apply_grounding_fallback(
                         question=question,
                         answer=response.text,
-                        tool_results=tuple(execution_results),
+                        tool_results=current_results,
                     )
+
+                    routing_rejected = (
+                        should_apply_spatial_routing_fallback(
+                            question,
+                            current_results,
+                        )
+                    )
+
+
+                    if routing_rejected and not has_unavailable_analysis(
+    current_results
+):
+                      grounded_answer = (
+                      apply_spatial_routing_fallback(
+            question=question,
+            answer=grounded_answer,
+            tool_results=current_results,
+        )
+    )
+
 
                     validation = validate_response(
                         answer=grounded_answer,
-                        tool_results=tuple(execution_results),
+                        tool_results=current_results,
                         historical_evidence=build_historical_evidence(
                             context
                         ),
                     )
+
+                    if routing_rejected:
+                        validation = replace(
+                            validation,
+                            has_evidence=False,
+                            warnings=(
+                                *validation.warnings,
+                                "Required spatial tool evidence "
+                                "was not obtained.",
+                            ),
+                        )
 
                     if not validation.is_valid:
                         raise OrchestrationError(
@@ -354,7 +426,7 @@ class RubbleLoopOrchestrator:
                         model=response.model,
                         provider=response.provider,
                         tool_calls=tuple(executed_calls),
-                        tool_results=tuple(execution_results),
+                        tool_results=current_results,
                         rounds=round_number,
                         validation=validation,
                     )
@@ -366,6 +438,7 @@ class RubbleLoopOrchestrator:
                         )
 
                     return result
+
 
                 if round_number == self.max_rounds:
                     raise OrchestrationError(

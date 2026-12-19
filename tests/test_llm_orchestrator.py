@@ -4,7 +4,10 @@
 import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
-
+from rubbleloop.llm.conversation import (
+    ConversationContext,
+    ConversationTurn,
+)
 import pytest
 from google.genai import types
 import json
@@ -1552,3 +1555,621 @@ def test_grounding_after_successful_location_resolution(setup):
     assert "could not be obtained" in result.answer
     assert client.call_tool.await_count == 2
     assert not result.validation.has_evidence
+
+
+@pytest.mark.parametrize(
+    "question,generated_answer,expected_fallback",
+    [
+        (
+            "How much debris is there?",
+            "There are 999999 tonnes.",
+            "Relevant spatial results were not obtained",
+        ),
+        (
+            "كم كمية الركام؟",
+            "كمية الركام 999999 طن.",
+            "لم يتم الحصول",
+        ),
+    ],
+)
+def test_spatial_routing_rejects_answer_without_tools(
+    setup,
+    question,
+    generated_answer,
+    expected_fallback,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(text=generated_answer)
+    )
+
+    result = asyncio.run(
+        assistant.ask(question)
+    )
+
+    assert "999999" not in result.answer
+    assert expected_fallback in result.answer
+    assert result.validation.is_valid
+    assert not result.validation.has_evidence
+    assert not result.validation.requires_clarification
+    assert result.tool_results == ()
+
+    assert (
+        "Required spatial tool evidence was not obtained."
+        in result.validation.warnings
+    )
+
+    client.call_tool.assert_not_called()
+
+
+def test_spatial_routing_rejects_unrelated_tool(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(
+            text="There are 999999 damaged buildings."
+        ),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 5000,
+    }
+
+    result = asyncio.run(
+        assistant.ask("How many buildings are damaged?")
+    )
+
+    assert "999999" not in result.answer
+    assert "Relevant spatial results" in result.answer
+    assert not result.validation.has_evidence
+    assert len(result.tool_results) == 1
+
+
+@pytest.mark.parametrize("quantity", [0, 5000])
+def test_spatial_routing_accepts_relevant_tool(
+    setup,
+    quantity,
+):
+    assistant, provider, client, session = setup
+
+    answer = f"There are {quantity} tonnes of debris."
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text=answer),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": quantity,
+    }
+
+    result = asyncio.run(
+        assistant.ask("How much debris is there?")
+    )
+
+    assert result.answer == answer
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+
+    assert (
+        "Required spatial tool evidence was not obtained."
+        not in result.validation.warnings
+    )
+
+
+def test_spatial_routing_preserves_general_conversation(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    answer = "Hello! How can I help you?"
+
+    provider.generate_with_tools.return_value = (
+        model_response(text=answer)
+    )
+
+    result = asyncio.run(
+        assistant.ask("Hello")
+    )
+
+    assert result.answer == answer
+
+    assert (
+        "Required spatial tool evidence was not obtained."
+        not in result.validation.warnings
+    )
+
+    client.call_tool.assert_not_called()
+
+
+def test_spatial_routing_guidance_reaches_provider(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="Analysis unavailable.")
+    )
+
+    asyncio.run(
+        assistant.ask("How much debris is there?")
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Spatial routing guidance" in instruction
+    assert "get_debris_statistics" in instruction
+    assert "get_debris_by_area" in instruction
+
+
+def test_spatial_routing_stores_grounded_answer(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(
+            text="There are 999999 tonnes of debris."
+        )
+    )
+
+    context = ConversationContext()
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    assert "999999" not in result.answer
+    assert "Relevant spatial results" in result.answer
+    assert not result.validation.has_evidence
+
+    assert context.turns[-1].answer == result.answer
+
+
+@pytest.mark.parametrize(
+    "previous_question,question,expected_tool",
+    [
+        (
+            "How much debris is in Jabalia?",
+            "What about Rafah?",
+            "get_debris_by_area",
+        ),
+        (
+            "Show damaged buildings",
+            "And the roads?",
+            "get_road_damage",
+        ),
+        (
+            "Show population near debris",
+            "What about Rafah?",
+            "get_population_near_debris",
+        ),
+        (
+            "كم كمية الركام في جباليا؟",
+            "وماذا عن رفح؟",
+            "get_debris_by_area",
+        ),
+    ],
+)
+def test_contextual_routing_guidance_reaches_provider(
+    setup,
+    previous_question,
+    question,
+    expected_tool,
+):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question=previous_question,
+            answer="Previous analysis response.",
+        )
+    )
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="Analysis unavailable.")
+    )
+
+    asyncio.run(
+        assistant.ask(
+            question,
+            context=context,
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Contextual spatial routing guidance" in instruction
+    assert expected_tool in instruction
+    assert "different geographic area" in instruction
+    assert "advisory, not mandatory" in instruction
+
+
+def test_contextual_routing_ignores_general_conversation(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="How much debris is in Jabalia?",
+            answer="Previous analysis response.",
+        )
+    )
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="You're welcome!")
+    )
+
+    result = asyncio.run(
+        assistant.ask(
+            "Thank you",
+            context=context,
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Contextual spatial routing guidance" not in instruction
+    assert result.answer == "You're welcome!"
+
+
+def test_contextual_routing_without_history(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(
+            text="Could you clarify your request?"
+        )
+    )
+
+    asyncio.run(
+        assistant.ask("What about Rafah?")
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Contextual spatial routing guidance" not in instruction
+
+
+def test_contextual_routing_preserves_direct_guidance(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="Show damaged buildings",
+            answer="Previous analysis response.",
+        )
+    )
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="Analysis unavailable.")
+    )
+
+    asyncio.run(
+        assistant.ask(
+            "How much debris is there?",
+            context=context,
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Spatial routing guidance for the current question" in instruction
+    assert "get_debris_statistics" in instruction
+    assert "Contextual spatial routing guidance" not in instruction
+
+
+
+def test_historical_reuse_guidance_reaches_provider(setup):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="How much debris is there?",
+            answer="The total is 5000 tonnes.",
+            tool_calls=(
+                statistics_call(),
+            ),
+            tool_results=(
+                ToolResult(
+                    name="get_debris_statistics",
+                    result={
+                        "total_known_debris_tonnes": 5000
+                    },
+                ),
+            ),
+        )
+    )
+
+    provider.generate_with_tools.return_value = (
+        model_response(
+            text="The previous result was 5000 tonnes."
+        )
+    )
+
+    result = asyncio.run(
+        assistant.ask(
+            "Repeat the result",
+            context=context,
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Historical spatial evidence guidance" in instruction
+    assert "relevant historical spatial evidence" in instruction
+    assert result.answer == (
+        "The previous result was 5000 tonnes."
+    )
+
+    client.call_tool.assert_not_called()
+
+
+def test_historical_reuse_guidance_without_evidence(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(
+            text="No previous result is available."
+        )
+    )
+
+    asyncio.run(
+        assistant.ask(
+            "Repeat the result",
+            context=ConversationContext(),
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "No eligible spatial evidence" in instruction
+
+
+def test_historical_reuse_guidance_ignores_new_question(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="Could you clarify?")
+    )
+
+    asyncio.run(
+        assistant.ask(
+            "What about Rafah?",
+            context=ConversationContext(),
+        )
+    )
+
+    instruction = (
+        provider.generate_with_tools
+        .call_args.kwargs["system_instruction"]
+    )
+
+    assert "Historical spatial evidence guidance" not in instruction
+
+
+def test_contextual_follow_up_executes_spatial_tool(setup):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="How much debris is there?",
+            answer="The total is 5000 tonnes.",
+            tool_calls=(statistics_call(),),
+            tool_results=(
+                ToolResult(
+                    name="get_debris_statistics",
+                    result={
+                        "total_known_debris_tonnes": 5000
+                    },
+                ),
+            ),
+        )
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="The total is 6000 tonnes."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 6000
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "What about the debris?",
+            context=context,
+        )
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+    assert result.answer == "The total is 6000 tonnes."
+    assert context.turn_count == 2
+
+    client.call_tool.assert_called_once()
+
+
+def test_contextual_follow_up_handles_unavailable_analysis(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="How much debris is there?",
+            answer="The total is 5000 tonnes.",
+            tool_calls=(statistics_call(),),
+            tool_results=(
+                ToolResult(
+                    name="get_debris_statistics",
+                    result={
+                        "total_known_debris_tonnes": 5000
+                    },
+                ),
+            ),
+        )
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="The total is 5000 tonnes."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": None
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "What about the debris?",
+            context=context,
+        )
+    )
+
+    assert not result.validation.has_evidence
+    assert "5000" not in result.answer
+    assert context.latest_turn.answer == result.answer
+
+
+def test_contextual_arabic_follow_up_executes_tool(setup):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="كم كمية الركام؟",
+            answer="كمية الركام 5000 طن.",
+            tool_calls=(statistics_call(),),
+            tool_results=(
+                ToolResult(
+                    name="get_debris_statistics",
+                    result={
+                        "total_known_debris_tonnes": 5000
+                    },
+                ),
+            ),
+        )
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="كمية الركام 6000 طن."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 6000
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "وماذا عن الركام؟",
+            context=context,
+        )
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+    assert result.answer == "كمية الركام 6000 طن."
+    assert context.turn_count == 2
+
+
+def test_contextual_new_location_requests_resolution(setup):
+    assistant, provider, client, session = setup
+
+    context = ConversationContext()
+
+    context.add_turn(
+        ConversationTurn(
+            question="How much debris is in Jabalia?",
+            answer="Previous analysis response.",
+            tool_calls=(resolve_call("Jabalia"),),
+            tool_results=(
+                ToolResult(
+                    name="resolve_location",
+                    result={
+                        "status": "resolved",
+                        "matches": [
+                            {
+                                "area_type": "locality",
+                                "area_code": "test-jabalia",
+                            }
+                        ],
+                    },
+                ),
+            ),
+        )
+    )
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[resolve_call("Rafah")]),
+        model_response(
+            text="The requested location needs clarification."
+        ),
+    ]
+
+    client.call_tool.return_value = {
+        "status": "ambiguous",
+        "matches": [],
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "What about Rafah?",
+            context=context,
+        )
+    )
+
+    assert result.validation.requires_clarification
+    assert not result.validation.has_evidence
+    assert context.geographic_context.status == "unresolved"
+    assert context.geographic_context.active_area is None
+
+    client.call_tool.assert_called_once()
