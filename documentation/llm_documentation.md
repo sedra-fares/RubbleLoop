@@ -1019,3 +1019,165 @@ LLM regression result:
 Further spatial query routing, multiple-analysis handling,
 grounding and fallback behavior will be addressed in
 LLM-006, LLM-008 and LLM-009.
+
+## LLM-009 — Grounding and Fallback Behavior
+
+### Objective
+
+Strengthen assistant response grounding by distinguishing usable MCP evidence from failed, missing or unsupported analysis results.
+
+Ensure that unavailable analytical results trigger appropriate fallback responses and prevent unsupported spatial visualizations.
+
+### Implementation
+
+The implementation updates the following modules:
+
+| Module | Responsibility |
+|---|---|
+| `response_validation.py` | Evidence validation and analytical evidence classification |
+| `historical_evidence.py` | Filtering unusable historical MCP results |
+| `grounding.py` | Deterministic analytical fallback behavior |
+| `orchestrator.py` | Applying grounding before response validation and conversation storage |
+| `assistant_service.py` | Suppressing unsupported spatial visualizations |
+
+### Evidence Validation
+
+MCP results are evaluated before being accepted as supporting evidence.
+
+The validation process rejects:
+
+- Failed tool executions.
+- Empty or malformed result payloads.
+- Explicit error and unavailable statuses.
+- Health-check results.
+- Payloads without usable values.
+- Unresolved geographic location results.
+
+Missing numerical values remain distinct from valid zero values.
+
+Non-finite numerical values are not considered usable values.
+
+### Geographic and Analytical Evidence
+
+Geographic evidence and analytical evidence serve different purposes.
+
+Location resolution, area geometry and geographic relationships are classified separately from analytical results.
+
+Successful location resolution alone cannot support an analytical answer when all attempted analyses lack usable evidence.
+
+### Historical Evidence
+
+Historical MCP results are filtered before being included in the assistant's context.
+
+When current-turn tool results exist, response evidence validation prioritizes those results instead of relying on historical evidence.
+
+Failed current-turn analyses cannot be treated as supported solely because earlier conversation turns contain usable evidence.
+
+Geographic clarification suppresses the supporting evidence flag.
+
+### Deterministic Fallback Behavior
+
+The grounding module introduces:
+
+- `has_unavailable_analysis()`
+- `apply_grounding_fallback()`
+
+When analytical tools have been attempted but none provides usable analytical evidence, the assistant replaces the generated answer with a deterministic fallback message.
+
+Fallback messages support Arabic and English.
+
+The orchestrator applies the fallback before final response validation and conversation storage.
+
+This prevents the original unsupported generated answer from being stored as the final conversation response in these scenarios.
+
+Successful analytical responses, including valid zero-value results, remain unchanged.
+
+### Visualization Grounding
+
+The assistant service applies additional evidence checks before constructing spatial visualizations.
+
+Visualization is suppressed when:
+
+- Response validation fails.
+- Supporting evidence is unavailable.
+- Geographic clarification is required.
+- All attempted analyses lack usable evidence.
+
+Individual unusable MCP results are excluded from spatial metadata extraction.
+
+Spatial metadata must still satisfy the existing `SpatialMetadata` schema.
+
+Missing metric values remain null rather than being converted to zero.
+
+### Backward Compatibility
+
+No new public assistant response fields or external dependencies are introduced.
+
+Existing assistant and MCP response contracts remain unchanged.
+
+The supporting evidence flag is intentionally more conservative when requested analytical results are unavailable.
+
+Ordinary conversation remains supported without requiring analytical MCP results.
+
+### Testing
+
+LLM-009 introduces 75 automated test cases.
+
+| Test category | Added cases |
+|---|---:|
+| Evidence validation | 24 |
+| Analytical evidence classification | 13 |
+| Historical evidence filtering and validation | 9 |
+| Deterministic fallback behavior | 13 |
+| Orchestrator integration | 4 |
+| Visualization grounding | 7 |
+| Evidence consistency | 5 |
+| **Total** | **75** |
+
+The tests cover:
+
+- Empty, malformed and failed MCP results.
+- Missing values and valid zero values.
+- Geographic versus analytical evidence.
+- Historical evidence filtering.
+- Arabic and English fallback responses.
+- Successful analysis preservation.
+- Unsupported answer replacement before conversation storage.
+- Visualization suppression.
+- Evidence consistency after successful geographic resolution and unavailable analysis.
+
+LLM regression results:
+
+- 886 passed.
+- 718 deselected.
+- 0 failures.
+- Duration: 14.20 seconds.
+
+### Full Project Regression
+
+- 1601 passed.
+- 1 skipped.
+- 2 deselected.
+- 0 failures.
+- Duration: 71.39 seconds.
+- Exit code: 0.
+
+The two deselected tests require Windows symlink permissions that were unavailable in the local development environment.
+
+The full regression confirms compatibility with the existing project components covered by the automated test suite.
+
+### Limitations and Future Work
+
+- Evidence validation does not independently verify every numerical or factual claim generated by the language model.
+- Generic payload validation does not establish complete semantic validity.
+- Metadata-only payloads may still satisfy the generic evidence check.
+- Fallback behavior requires at least one attempted analytical tool.
+- Incorrect tool selection or analytical questions answered without tool execution are not fully addressed.
+- Partially successful multi-analysis requests require additional per-analysis grounding.
+- Historical evidence relevance is not independently verified against every follow-up question.
+- Geographic clarification and analytical fallback precedence may require further refinement.
+- Spatial metadata identifiers, metrics and geometries are not independently verified against the underlying spatial datasets.
+- Automated tests use mocked provider responses and synthetic MCP results.
+- Live Gemini, MCP and frontend integration have not been verified as part of LLM-009.
+
+Further improvements depend on spatial query routing, multiple-analysis handling, spatial output integration and visualization metadata development in LLM-006, LLM-008, MCP-008 and MCP-009.

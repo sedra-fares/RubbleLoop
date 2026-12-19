@@ -1208,3 +1208,130 @@ def test_service_deduplicates_spatial_references(
     assert len(visualization.layers) == 1
     assert len(visualization.limitations) == 1
     assert len(visualization.metrics) == 4
+
+
+# --------------------------------------------------
+# Visualization grounding — LLM-009
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload,is_error",
+    [
+        ({"error": "Analysis failed"}, True),
+        ({"status": "unavailable"}, False),
+        ({"status": "failed"}, False),
+        ({"error": "Data unavailable"}, False),
+    ],
+)
+def test_grounding_blocks_failed_analysis_visualization(
+    mock_spatial_metadata,
+    payload,
+    is_error,
+):
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="get_debris_by_area",
+                result={
+                    **payload,
+                    "spatial_metadata": mock_spatial_metadata,
+                },
+                is_error=is_error,
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    assert AssistantService._build_visualization(
+        result
+    ) is None
+
+
+def test_grounding_blocks_health_check_visualization(
+    mock_spatial_metadata,
+):
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="health_check",
+                result={
+                    "status": "ok",
+                    "spatial_metadata": mock_spatial_metadata,
+                },
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    assert AssistantService._build_visualization(
+        result
+    ) is None
+
+
+def test_grounding_blocks_map_when_analysis_unavailable(
+    mock_spatial_metadata,
+):
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="resolve_location",
+                result={
+                    "status": "resolved",
+                    "spatial_metadata": mock_spatial_metadata,
+                },
+            ),
+            ToolResult(
+                name="get_debris_by_area",
+                result={"debris_tonnes": None},
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    assert AssistantService._build_visualization(
+        result
+    ) is None
+
+
+def test_grounding_preserves_zero_value_visualization(
+    mock_spatial_metadata,
+):
+    mock_spatial_metadata["metrics"][0]["value"] = 0
+
+    result = make_result(
+        tool_results=(
+            ToolResult(
+                name="get_debris_by_area",
+                result={
+                    "debris_tonnes": 0,
+                    "spatial_metadata": mock_spatial_metadata,
+                },
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    visualization = AssistantService._build_visualization(
+        result
+    )
+
+    assert visualization is not None
+    assert visualization.metrics[0].value == 0
+    assert visualization.metrics[1].value is None

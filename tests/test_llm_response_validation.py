@@ -7,6 +7,7 @@ from rubbleloop.llm.provider import ToolResult
 from rubbleloop.llm.response_validation import (
     ResponseValidation,
     is_usable_evidence,
+    is_analytical_evidence,
     validate_response,
 )
 
@@ -315,10 +316,239 @@ def test_current_ambiguity_with_historical_evidence():
         ],
     )
 
-    assert validation.has_evidence is True
+    assert validation.has_evidence is False
     assert validation.requires_clarification is True
 
     assert (
         "Geographic clarification is required."
         in validation.warnings
     )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"debris_tonnes": None},
+        {"results": []},
+        {"summary": {}},
+        {"value": ""},
+        {"value": "   "},
+        {"debris_tonnes": float("nan")},
+        {"debris_tonnes": float("inf")},
+        {"debris_tonnes": float("-inf")},
+        {"error": "Data unavailable"},
+        {"status": "failed"},
+        {"status": "unavailable"},
+        {"status": "error"},
+        {"status": "not_found"},
+        {"results": [{"debris_tonnes": None}]},
+    ],
+)
+def test_unusable_evidence_payload(payload):
+    assert not is_usable_evidence(
+        make_result(payload=payload)
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"debris_tonnes": 0},
+        {"debris_tonnes": 0.0},
+        {"debris_tonnes": 100},
+        {"summary": {"debris_tonnes": 100}},
+        {"results": [{"debris_tonnes": 100}]},
+        {"results": [{"debris_tonnes": 0}]},
+        {"count": 0},
+        {"available": False},
+    ],
+)
+def test_usable_evidence_payload(payload):
+    assert is_usable_evidence(
+        make_result(payload=payload)
+    )
+
+
+def test_error_payload_with_numeric_value():
+    result = make_result(
+        payload={
+            "error": "Analysis failed",
+            "debris_tonnes": 100,
+        }
+    )
+
+    assert not is_usable_evidence(result)
+
+
+def test_missing_data_is_not_zero():
+    missing = make_result(
+        payload={"debris_tonnes": None}
+    )
+
+    zero = make_result(
+        payload={"debris_tonnes": 0}
+    )
+
+    assert not is_usable_evidence(missing)
+    assert is_usable_evidence(zero)
+
+
+
+@pytest.mark.parametrize(
+    "name,payload",
+    [
+        ("health_check", {"status": "ok"}),
+        ("resolve_location", {"status": "resolved"}),
+        ("get_area_geometry", {"area_code": "MOCK_001"}),
+        ("get_area_relationships", {"matched_areas": 5}),
+    ],
+)
+def test_non_analytical_evidence(name, payload):
+    assert not is_analytical_evidence(
+        make_result(name=name, payload=payload)
+    )
+
+
+@pytest.mark.parametrize(
+    "name,payload",
+    [
+        ("get_debris_statistics", {"debris_tonnes": 100}),
+        ("get_debris_by_area", {"debris_tonnes": 0}),
+        ("get_building_damage", {"damaged_buildings": 50}),
+        ("get_road_damage", {"damaged_length_m": 200}),
+        ("get_locality_population", {"population": 5000}),
+        ("get_priority_ranking", {"priority_score": 75}),
+    ],
+)
+def test_analytical_evidence(name, payload):
+    assert is_analytical_evidence(
+        make_result(name=name, payload=payload)
+    )
+
+
+def test_failed_analysis_is_not_analytical_evidence():
+    assert not is_analytical_evidence(
+        make_result(is_error=True)
+    )
+
+
+def test_missing_analysis_is_not_analytical_evidence():
+    assert not is_analytical_evidence(
+        make_result(payload={"debris_tonnes": None})
+    )
+
+
+def test_location_evidence_is_not_analytical_evidence():
+    result = make_result(
+        name="resolve_location",
+        payload={"status": "resolved"},
+    )
+
+    assert is_usable_evidence(result)
+    assert not is_analytical_evidence(result)
+
+
+
+def test_failed_current_analysis_does_not_reuse_history():
+    validation = validate_response(
+        "The requested analysis is unavailable.",
+        tool_results=(
+            make_result(
+                payload={"error": "Analysis failed"},
+                is_error=True,
+            ),
+        ),
+        historical_evidence=[
+            {
+                "tool_results": [
+                    {
+                        "tool_name": "get_debris_statistics",
+                        "result": {
+                            "total_debris_tonnes": 100,
+                        },
+                    }
+                ]
+            }
+        ],
+    )
+
+    assert validation.is_valid
+    assert not validation.has_evidence
+
+
+def test_missing_current_analysis_does_not_reuse_history():
+    validation = validate_response(
+        "The requested data is unavailable.",
+        tool_results=(
+            make_result(
+                payload={"debris_tonnes": None},
+            ),
+        ),
+        historical_evidence=[
+            {
+                "tool_results": [
+                    {
+                        "tool_name": "get_debris_statistics",
+                        "result": {
+                            "total_debris_tonnes": 100,
+                        },
+                    }
+                ]
+            }
+        ],
+    )
+
+    assert not validation.has_evidence
+
+
+
+@pytest.mark.parametrize(
+    "payload,is_error",
+    [
+        ({"debris_tonnes": None}, False),
+        ({"error": "Analysis failed"}, True),
+        ({"status": "unavailable"}, False),
+        ({"results": []}, False),
+    ],
+)
+def test_location_evidence_cannot_support_failed_analysis(
+    payload,
+    is_error,
+):
+    validation = validate_response(
+        "The requested analysis is unavailable.",
+        tool_results=(
+            make_result(
+                name="resolve_location",
+                payload={"status": "resolved"},
+            ),
+            make_result(
+                name="get_debris_by_area",
+                payload=payload,
+                is_error=is_error,
+            ),
+        ),
+    )
+
+    assert validation.is_valid
+    assert not validation.has_evidence
+    assert not validation.requires_clarification
+
+
+def test_location_with_successful_analysis_has_evidence():
+    validation = validate_response(
+        "The estimated debris quantity is 100 tonnes.",
+        tool_results=(
+            make_result(
+                name="resolve_location",
+                payload={"status": "resolved"},
+            ),
+            make_result(
+                name="get_debris_by_area",
+                payload={"debris_tonnes": 100},
+            ),
+        ),
+    )
+
+    assert validation.is_valid
+    assert validation.has_evidence
