@@ -4,7 +4,11 @@
 import asyncio
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
-
+from rubbleloop.llm.multiple_analysis import (
+    AnalysisArea,
+    AnalysisResult,
+    AnalysisCoverage,
+)
 import pytest
 
 from rubbleloop.llm import (
@@ -1335,3 +1339,197 @@ def test_grounding_preserves_zero_value_visualization(
     assert visualization is not None
     assert visualization.metrics[0].value == 0
     assert visualization.metrics[1].value is None
+
+def test_service_returns_multiple_analyses(
+    service,
+    mock_spatial_metadata,
+):
+    result = make_result(
+        analyses=(
+            AnalysisResult(
+                analysis_id="analysis-1",
+                tool_name="get_debris_by_area",
+                arguments={
+                    "area_type": "locality",
+                    "area_code": "MOCK_001",
+                },
+                status="available",
+                result={
+                    "spatial_metadata": mock_spatial_metadata,
+                    "internal_data": "PRIVATE_TEST_VALUE",
+                },
+                area=AnalysisArea(
+                    area_type="locality",
+                    area_code="MOCK_001",
+                ),
+            ),
+            AnalysisResult(
+                analysis_id="analysis-2",
+                tool_name="get_building_damage",
+                arguments={},
+                status="failed",
+            ),
+        ),
+        analysis_coverage=AnalysisCoverage(
+            status="partial",
+            covered_requirements=("debris",),
+            missing_requirements=("buildings",),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    with patch(
+        f"{MODULE}.safe_ask",
+        new=AsyncMock(
+            return_value=SafeAssistantResult(
+                success=True,
+                result=result,
+            )
+        ),
+    ):
+        response = ask(service)
+
+    assert response.success
+    assert len(response.analyses) == 2
+
+    first, second = response.analyses
+
+    assert first.analysis_id == "analysis-1"
+    assert first.status == "available"
+    assert len(first.areas) == 1
+    assert first.areas[0].area_code == "MOCK_001"
+    assert first.metrics[0].value == 5000
+    assert first.metrics[1].value is None
+    assert first.layers[0].feature_ids == ["1", "2"]
+    assert first.limitations == ["Synthetic example."]
+
+    assert second.analysis_id == "analysis-2"
+    assert second.status == "failed"
+    assert second.metrics == []
+    assert second.layers == []
+
+    assert response.analysis_coverage.status == "partial"
+    assert response.analysis_coverage.covered_requirements == [
+        "debris"
+    ]
+    assert response.analysis_coverage.missing_requirements == [
+        "buildings"
+    ]
+
+    assert "PRIVATE_TEST_VALUE" not in response.model_dump_json()
+
+def test_service_ordinary_chat_has_no_analysis_metadata(
+    service,
+):
+    response = ask(service, "Hello")
+
+    assert response.success
+    assert response.analyses == []
+    assert response.analysis_coverage is None
+
+def test_service_preserves_unavailable_analysis():
+    result = make_result(
+        analyses=(
+            AnalysisResult(
+                analysis_id="analysis-1",
+                tool_name="get_debris_statistics",
+                arguments={},
+                status="unavailable",
+            ),
+        ),
+        analysis_coverage=AnalysisCoverage(
+            status="unavailable",
+            covered_requirements=(),
+            missing_requirements=("debris",),
+        ),
+    )
+
+    analyses = AssistantService._build_analyses(result)
+    coverage = AssistantService._build_analysis_coverage(result)
+
+    assert len(analyses) == 1
+    assert analyses[0].status == "unavailable"
+    assert analyses[0].metrics == []
+    assert analyses[0].layers == []
+
+    assert coverage.status == "unavailable"
+    assert coverage.missing_requirements == ["debris"]
+
+@pytest.mark.parametrize(
+    "is_valid,requires_clarification",
+    [
+        (False, False),
+        (True, True),
+    ],
+)
+def test_service_blocks_unvalidated_analyses(
+    is_valid,
+    requires_clarification,
+):
+    result = make_result(
+        analyses=(
+            AnalysisResult(
+                analysis_id="analysis-1",
+                tool_name="get_debris_statistics",
+                arguments={},
+                status="available",
+                result={"total_known_debris_tonnes": 5000},
+            ),
+        ),
+        analysis_coverage=AnalysisCoverage(
+            status="complete",
+            covered_requirements=("debris",),
+            missing_requirements=(),
+        ),
+        validation=ResponseValidation(
+            is_valid=is_valid,
+            has_evidence=True,
+            requires_clarification=requires_clarification,
+        ),
+    )
+
+    assert AssistantService._build_analyses(result) == []
+    assert (
+        AssistantService._build_analysis_coverage(result)
+        is None
+    )
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        None,
+        {},
+        "invalid",
+    ],
+)
+def test_service_analysis_ignores_invalid_metadata(metadata):
+    result = make_result(
+        analyses=(
+            AnalysisResult(
+                analysis_id="analysis-1",
+                tool_name="get_debris_statistics",
+                arguments={},
+                status="available",
+                result={
+                    "total_known_debris_tonnes": 5000,
+                    "spatial_metadata": metadata,
+                },
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    analyses = AssistantService._build_analyses(result)
+
+    assert len(analyses) == 1
+    assert analyses[0].status == "available"
+    assert analyses[0].metrics == []
+    assert analyses[0].layers == []

@@ -10,6 +10,8 @@ from rubbleloop.llm.assistant_schemas import (
     AssistantResponse,
     AssistantValidationResponse,
     AssistantErrorResponse,
+        AssistantAnalysis,
+    AssistantAnalysisCoverage,
 )
 
 
@@ -705,3 +707,282 @@ def test_visualization_json_round_trip(valid_response):
 
     assert restored == response
     assert restored.visualization.metrics[0].value is None
+
+@pytest.mark.parametrize(
+    "status",
+    ["available", "unavailable", "failed"],
+)
+def test_supported_analysis_statuses(status):
+    analysis = AssistantAnalysis(
+        analysis_id="analysis-1",
+        tool_name="get_debris_statistics",
+        status=status,
+    )
+
+    assert analysis.status == status
+
+def test_rejects_unknown_analysis_status():
+    with pytest.raises(ValidationError):
+        AssistantAnalysis(
+            analysis_id="analysis-1",
+            tool_name="get_debris_statistics",
+            status="unknown",
+        )
+
+@pytest.mark.parametrize(
+    "status",
+    ["unavailable", "failed"],
+)
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {
+            "metrics": [
+                {
+                    "label": "Debris",
+                    "value": 5000,
+                    "unit": "tonnes",
+                }
+            ]
+        },
+        {
+            "layers": [
+                {
+                    "layer_name": "unep_debris_gaza",
+                    "id_field": "source_fid",
+                    "feature_ids": ["1"],
+                }
+            ]
+        },
+    ],
+)
+def test_unavailable_analysis_rejects_spatial_results(
+    status,
+    metadata,
+):
+    with pytest.raises(ValidationError):
+        AssistantAnalysis(
+            analysis_id="analysis-1",
+            tool_name="get_debris_statistics",
+            status=status,
+            **metadata,
+        )
+
+def test_available_analysis_requires_evidence(
+    valid_response,
+):
+    valid_response["validation"] = (
+        AssistantValidationResponse(
+            is_valid=True,
+            has_evidence=False,
+            requires_clarification=False,
+        )
+    )
+
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            **valid_response,
+            analyses=[
+                {
+                    "analysis_id": "analysis-1",
+                    "tool_name": "get_debris_statistics",
+                    "status": "available",
+                }
+            ],
+        )
+
+def test_clarification_blocks_analysis_metadata(
+    valid_response,
+):
+    valid_response["validation"] = (
+        AssistantValidationResponse(
+            is_valid=True,
+            has_evidence=False,
+            requires_clarification=True,
+        )
+    )
+
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            **valid_response,
+            analyses=[
+                {
+                    "analysis_id": "analysis-1",
+                    "tool_name": "get_debris_by_area",
+                    "status": "unavailable",
+                }
+            ],
+        )
+
+def test_failed_response_rejects_analysis_metadata():
+    with pytest.raises(ValidationError):
+        AssistantResponse(
+            success=False,
+            error=AssistantErrorResponse(
+                code="internal_error",
+                message="Example error.",
+                retryable=False,
+            ),
+            analysis_coverage=AssistantAnalysisCoverage(
+                status="unavailable",
+                missing_requirements=["debris"],
+            ),
+        )
+
+def test_multiple_analysis_json_round_trip(
+    valid_response,
+):
+    response = AssistantResponse(
+        **valid_response,
+        analyses=[
+            {
+                "analysis_id": "analysis-1",
+                "tool_name": "get_debris_statistics",
+                "status": "available",
+                "metrics": [
+                    {
+                        "label": "Debris",
+                        "value": 0,
+                        "unit": "tonnes",
+                    },
+                    {
+                        "label": "Unknown debris",
+                        "value": None,
+                        "unit": "tonnes",
+                    },
+                ],
+            },
+            {
+                "analysis_id": "analysis-2",
+                "tool_name": "get_building_damage",
+                "status": "failed",
+            },
+        ],
+        analysis_coverage={
+            "status": "partial",
+            "covered_requirements": ["debris"],
+            "missing_requirements": ["buildings"],
+        },
+    )
+
+    restored = AssistantResponse.model_validate_json(
+        response.model_dump_json()
+    )
+
+    assert restored == response
+    assert len(restored.analyses) == 2
+    assert restored.analyses[0].metrics[0].value == 0
+    assert restored.analyses[0].metrics[1].value is None
+    assert restored.analysis_coverage.status == "partial"
+
+
+@pytest.mark.parametrize(
+    "status,covered,missing",
+    [
+        ("complete", ["debris"], []),
+        ("partial", ["debris"], ["buildings"]),
+        ("unavailable", [], ["debris"]),
+        ("undetermined", [], []),
+    ],
+)
+def test_valid_analysis_coverage_states(
+    status,
+    covered,
+    missing,
+):
+    coverage = AssistantAnalysisCoverage(
+        status=status,
+        covered_requirements=covered,
+        missing_requirements=missing,
+    )
+
+    assert coverage.status == status
+    assert coverage.covered_requirements == covered
+    assert coverage.missing_requirements == missing
+
+@pytest.mark.parametrize(
+    "status,covered,missing",
+    [
+        ("complete", [], []),
+        ("complete", ["debris"], ["buildings"]),
+        ("partial", [], ["debris"]),
+        ("partial", ["debris"], []),
+        ("partial", [], []),
+        ("unavailable", ["debris"], []),
+        ("unavailable", [], []),
+        ("undetermined", ["debris"], []),
+        ("undetermined", [], ["debris"]),
+        ("complete", ["debris", "debris"], []),
+        ("unavailable", [], ["debris", "debris"]),
+        ("partial", ["debris"], ["debris"]),
+    ],
+)
+def test_rejects_inconsistent_analysis_coverage(
+    status,
+    covered,
+    missing,
+):
+    with pytest.raises(ValidationError):
+        AssistantAnalysisCoverage(
+            status=status,
+            covered_requirements=covered,
+            missing_requirements=missing,
+        )
+
+def test_response_rejects_duplicate_analysis_ids(
+    valid_response,
+):
+    with pytest.raises(
+        ValidationError,
+        match="Analysis identifiers must be unique",
+    ):
+        AssistantResponse(
+            **valid_response,
+            analyses=[
+                {
+                    "analysis_id": "analysis-1",
+                    "tool_name": "get_debris_statistics",
+                    "status": "available",
+                },
+                {
+                    "analysis_id": "analysis-1",
+                    "tool_name": "get_building_damage",
+                    "status": "available",
+                },
+            ],
+        )
+
+
+@pytest.mark.parametrize(
+    "status,covered,missing",
+    [
+        ("complete", ["debris"], []),
+        ("partial", ["debris"], ["buildings"]),
+    ],
+)
+def test_analysis_coverage_requires_evidence(
+    valid_response,
+    status,
+    covered,
+    missing,
+):
+    valid_response["validation"] = (
+        AssistantValidationResponse(
+            is_valid=True,
+            has_evidence=False,
+            requires_clarification=False,
+        )
+    )
+
+    with pytest.raises(
+        ValidationError,
+        match="Complete or partial coverage requires evidence",
+    ):
+        AssistantResponse(
+            **valid_response,
+            analysis_coverage={
+                "status": status,
+                "covered_requirements": covered,
+                "missing_requirements": missing,
+            },
+        )

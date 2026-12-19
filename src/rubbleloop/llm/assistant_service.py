@@ -6,8 +6,11 @@ from rubbleloop.llm.assistant_schemas import (
     AssistantRequest,
     AssistantResponse,
     AssistantValidationResponse,
+    AssistantAnalysis,
+    AssistantAnalysisCoverage,
     AssistantVisualization,
 )
+from rubbleloop.mcp_server.schemas import SpatialAreaReference
 from pydantic import ValidationError
 from rubbleloop.llm.grounding import has_unavailable_analysis
 from rubbleloop.llm.response_validation import is_usable_evidence
@@ -188,6 +191,10 @@ class AssistantService:
                 return AssistantResponse(
                     success=True,
                     visualization=self._build_visualization(result),
+                    analyses=self._build_analyses(result),
+                    analysis_coverage=self._build_analysis_coverage(
+                        result
+                    ),
                     session_id=session.session_id,
                     answer=result.answer,
                     model=result.model,
@@ -219,6 +226,122 @@ class AssistantService:
                     session_id=session.session_id,
                 )
 
+    @staticmethod
+    def _build_analyses(
+        result: AssistantResult,
+    ) -> list[AssistantAnalysis]:
+        """Convert internal analyses into public responses."""
+
+        validation = result.validation
+
+        if (
+            validation is None
+            or not validation.is_valid
+            or validation.requires_clarification
+        ):
+            return []
+
+        analyses = []
+
+        for analysis in result.analyses:
+            if (
+                analysis.status == "available"
+                and not validation.has_evidence
+            ):
+                continue
+
+            areas = []
+            metrics = []
+            layers = []
+            limitations = []
+
+            if analysis.area is not None:
+                areas.append(
+                    SpatialAreaReference(
+                        area_type=analysis.area.area_type,
+                        area_code=analysis.area.area_code,
+                    )
+                )
+
+            if (
+                analysis.status == "available"
+                and isinstance(analysis.result, dict)
+            ):
+                raw_metadata = analysis.result.get(
+                    "spatial_metadata"
+                )
+
+                if raw_metadata is not None:
+                    try:
+                        metadata = SpatialMetadata.model_validate(
+                            raw_metadata
+                        )
+                    except ValidationError:
+                        metadata = None
+
+                    if metadata is not None:
+                        for area in metadata.areas:
+                            if not any(
+                                existing.area_type == area.area_type
+                                and existing.area_code == area.area_code
+                                for existing in areas
+                            ):
+                                areas.append(area)
+
+                        metrics = list(metadata.metrics)
+                        layers = list(metadata.feature_refs)
+                        limitations = list(metadata.limitations)
+
+            analyses.append(
+                AssistantAnalysis(
+                    analysis_id=analysis.analysis_id,
+                    tool_name=analysis.tool_name,
+                    status=analysis.status,
+                    areas=areas,
+                    metrics=metrics,
+                    layers=layers,
+                    limitations=limitations,
+                )
+            )
+
+        return analyses
+
+
+    @staticmethod
+    def _build_analysis_coverage(
+        result: AssistantResult,
+    ) -> AssistantAnalysisCoverage | None:
+        """Expose preliminary analysis coverage."""
+
+        validation = result.validation
+        coverage = result.analysis_coverage
+
+        if (
+            validation is None
+            or not validation.is_valid
+            or validation.requires_clarification
+            or coverage is None
+        ):
+            return None
+
+        if coverage.status == "undetermined":
+            return None
+
+        if (
+            coverage.status in ("complete", "partial")
+            and not validation.has_evidence
+        ):
+            return None
+
+        return AssistantAnalysisCoverage(
+            status=coverage.status,
+            covered_requirements=list(
+                coverage.covered_requirements
+            ),
+            missing_requirements=list(
+                coverage.missing_requirements
+            ),
+        )
 
     @staticmethod
     def _build_visualization(
