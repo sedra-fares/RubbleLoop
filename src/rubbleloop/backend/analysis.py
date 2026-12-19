@@ -341,7 +341,14 @@ def get_hotspots_geojson(
         clustered_debris = debris[debris["cluster_id"] != -1].copy()
 
         if clustered_debris.empty:
-            raise ValueError("No debris clusters were identified.")
+            return {
+                "type": "FeatureCollection",
+                "layer_name": "debris_hotspots",
+                "features": [],
+                "feature_count": 0,
+                "noise_cells": clustering_result["noise_cells"],
+                "truncated": False,
+            }
 
         # Dissolve debris cells into one geometry per cluster.
         hotspot_records = []

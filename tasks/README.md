@@ -55,3 +55,14 @@ Use a dedicated branch named `task/<task-id>-<short-description>` and a separate
 - [FE-005 — Priority Analysis](phase_04_frontend/FE-005-priority-analysis.md)
 - [FE-006 — AI Assistant](phase_04_frontend/FE-006-ai-assistant.md)
 - [FE-007 — Frontend Integration & Final Testing](phase_04_frontend/FE-007-integration-testing.md)
+
+## Phase 05 — GeoAI Workspace
+- [BE-006 — Shared API Contract](phase_05_geoai_workspace/BE-006-shared-api-contract.md)
+- [BE-007 — Spatial Visualization Schemas](phase_05_geoai_workspace/BE-007-spatial-visualization-schemas.md)
+- [BE-008 — Assistant Endpoint Extension](phase_05_geoai_workspace/BE-008-assistant-endpoint-extension.md)
+- [BE-009 — Spatial Result Delivery](phase_05_geoai_workspace/BE-009-spatial-result-delivery.md)
+- [BE-010 — Overview Statistics](phase_05_geoai_workspace/BE-010-overview-statistics.md)
+- [BE-011 — Sources and Metadata](phase_05_geoai_workspace/BE-011-sources-metadata.md)
+- [BE-012 — Response Validation](phase_05_geoai_workspace/BE-012-response-validation.md)
+- [BE-013 — API Performance](phase_05_geoai_workspace/BE-013-api-performance.md)
+- [BE-014 — Backend Integration Testing](phase_05_geoai_workspace/BE-014-backend-integration-testing.md)
