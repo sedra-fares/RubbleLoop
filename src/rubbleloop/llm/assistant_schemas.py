@@ -10,6 +10,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from rubbleloop.mcp_server.visualization import MapProfile, validate_profiles
 from rubbleloop.mcp_server.schemas import (
     SpatialAreaReference,
     SpatialMetric,
@@ -87,6 +88,13 @@ class AssistantErrorResponse(AssistantSchema):
 class AssistantVisualization(AssistantSchema):
     """Structured visualization data derived from MCP results."""
 
+    map_profiles: list[MapProfile] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+    @model_validator(mode="after")
+    def check_profiles(self):
+        validate_profiles(self.map_profiles, self.areas, self.layers)
+        return self
+
     areas: list[SpatialAreaReference] = Field(
         default_factory=list
     )
@@ -107,6 +115,7 @@ class AssistantAnalysis(AssistantSchema):
     """Public representation of an individual analysis."""
 
     analysis_id: str = Field(min_length=1)
+    map_profiles: list[MapProfile] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     tool_name: str = Field(min_length=1)
 
@@ -134,8 +143,9 @@ class AssistantAnalysis(AssistantSchema):
 
     @model_validator(mode="after")
     def validate_analysis_state(self):
+        validate_profiles(self.map_profiles, self.areas, self.layers)
         if self.status != "available":
-            if self.metrics or self.layers:
+            if self.metrics or self.layers or self.map_profiles:
                 raise ValueError(
                     "Unavailable or failed analyses cannot "
                     "contain metrics or visualization layers."

@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from rubbleloop.llm.grounding import has_unavailable_analysis
 from rubbleloop.llm.response_validation import is_usable_evidence
 from rubbleloop.mcp_server.schemas import SpatialMetadata
+from rubbleloop.mcp_server.visualization import LayerProfile
 from rubbleloop.llm.orchestrator import AssistantResult
 from rubbleloop.llm.config import load_llm_config
 from rubbleloop.llm.error_handling import (
@@ -254,6 +255,7 @@ class AssistantService:
             metrics = []
             layers = []
             limitations = []
+            profiles = []
 
             if analysis.area is not None:
                 areas.append(
@@ -290,11 +292,13 @@ class AssistantService:
 
                         metrics = list(metadata.metrics)
                         layers = list(metadata.feature_refs)
+                        profiles = metadata.map_profiles
                         limitations = list(metadata.limitations)
 
             analyses.append(
                 AssistantAnalysis(
                     analysis_id=analysis.analysis_id,
+                    map_profiles=profiles,
                     tool_name=analysis.tool_name,
                     status=analysis.status,
                     areas=areas,
@@ -364,6 +368,7 @@ class AssistantService:
         layers = []
         metrics = []
         limitations = []
+        profiles = {}
 
         for tool_result in result.tool_results:
             if not is_usable_evidence(tool_result):
@@ -394,6 +399,18 @@ class AssistantService:
                 if layer not in layers:
                     layers.append(layer)
 
+            for profile in metadata.map_profiles:
+                index = None  # One shared profile covers all referenced areas.
+                if isinstance(profile, LayerProfile):
+                    ref = metadata.feature_refs[profile.layer_index]
+                    index = layers.index(ref)
+                    profile = profile.model_copy(update={"layer_index": index})
+                    previous = profiles.get(index)
+                    if previous is not None and previous.truncated != profile.truncated:
+                        # The selection is identical but the original match counts differ.
+                        profile = profile.model_copy(update={"truncated": None})
+                profiles[index] = profile
+
             metrics.extend(metadata.metrics)
 
             for limitation in metadata.limitations:
@@ -404,6 +421,7 @@ class AssistantService:
             return None
 
         return AssistantVisualization(
+            map_profiles=list(profiles.values()),
             areas=areas,
             layers=layers,
             metrics=metrics,

@@ -1589,6 +1589,14 @@ def test_spatial_assistant_delivery_flow(
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["visualization"]["layers"] == expected
+    profiles = data["visualization"]["map_profiles"]
+    assert [p["layer_index"] for p in profiles] == [0, 1, 2, 3]
+    for index, item in enumerate(data["analyses"]):
+        profile, = item["map_profiles"]
+        assert profile == results[index].result["spatial_metadata"]["map_profiles"][0]
+        assert profile["layer_index"] == 0
+        assert profiles[index] == {**profile, "layer_index": index}
+        assert "map_profiles" not in item["layers"][0]
     groups = data["workspace"]["groups"]
     for group, item, original in zip(groups, data["analyses"], expected, strict=True):
         assert group["analysis_id"] == item["analysis_id"]
