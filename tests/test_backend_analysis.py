@@ -1,16 +1,16 @@
-
 """Tests for the spatial analysis API integration."""
+
 import geopandas as gpd
-from shapely.geometry import Polygon
 import numpy as np
 import pandas as pd
 import pytest
 
 from fastapi.testclient import TestClient
 from rasterio.crs import CRS
+from shapely.geometry import LineString, Point, Polygon, shape
 
 from rubbleloop.backend import analysis, main
-from shapely.geometry import Point, LineString
+
 
 client = TestClient(main.app)
 
@@ -345,6 +345,87 @@ def test_buildings_geojson_endpoint(monkeypatch):
         feature["properties"]["Main_Damage_Site_Class_13"]
         == "Severe"
     )
+
+
+def test_hotspots_geojson_endpoint(monkeypatch):
+    clustering_result = {
+        "assignments": [
+            {"source_id": 1, "cluster_id": 0, "debris_tonnes": 100.0},
+            {"source_id": 2, "cluster_id": 0, "debris_tonnes": 200.0},
+            {"source_id": 3, "cluster_id": 1, "debris_tonnes": 300.0},
+            {"source_id": 4, "cluster_id": -1, "debris_tonnes": 50.0},
+        ],
+        "cluster_count": 2,
+        "noise_cells": 1,
+    }
+
+    debris = gpd.GeoDataFrame(
+        {"debris_0725": [100.0, 200.0, 300.0, 50.0]},
+        geometry=[
+            Polygon([
+                (34.4, 31.4), (34.5, 31.4),
+                (34.5, 31.5), (34.4, 31.5),
+                (34.4, 31.4),
+            ]),
+            Polygon([
+                (34.5, 31.4), (34.6, 31.4),
+                (34.6, 31.5), (34.5, 31.5),
+                (34.5, 31.4),
+            ]),
+            Polygon([
+                (34.7, 31.4), (34.8, 31.4),
+                (34.8, 31.5), (34.7, 31.5),
+                (34.7, 31.4),
+            ]),
+            Polygon([
+                (34.9, 31.4), (35.0, 31.4),
+                (35.0, 31.5), (34.9, 31.5),
+                (34.9, 31.4),
+            ]),
+        ],
+        index=[1, 2, 3, 4],
+        crs="EPSG:4326",
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_debris_clustering",
+        lambda root, **kwargs: clustering_result,
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "load_vector_layer",
+        lambda *args, **kwargs: debris.copy(),
+    )
+
+    response = client.get("/analysis/hotspots/geojson")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "debris_hotspots"
+    assert result["feature_count"] == 2
+    assert result["noise_cells"] == 1
+
+    features = result["features"]
+    assert len(features) == 2
+
+    first = next(
+        feature for feature in features
+        if feature["properties"]["cluster_id"] == 0
+    )
+
+    assert first["properties"]["cell_count"] == 2
+    assert first["properties"]["known_debris_cells"] == 2
+    assert first["properties"]["missing_debris_cells"] == 0
+    assert first["properties"]["total_debris_tonnes"] == 300.0
+
+    assert first["geometry"]["type"] in ("Polygon", "MultiPolygon")
+
+    assert shape(first["geometry"]).is_valid
 
 
 def test_roads_geojson_endpoint(monkeypatch):

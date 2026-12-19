@@ -1181,3 +1181,122 @@ The full regression confirms compatibility with the existing project components 
 - Live Gemini, MCP and frontend integration have not been verified as part of LLM-009.
 
 Further improvements depend on spatial query routing, multiple-analysis handling, spatial output integration and visualization metadata development in LLM-006, LLM-008, MCP-008 and MCP-009.
+
+## LLM-006 — Spatial Query Routing
+
+### Objective
+
+Implement spatial query routing for the RubbleLoop assistant so that spatial data requests are directed toward relevant MCP tools, while ordinary conversational and informational questions remain supported.
+
+### Implementation
+
+The routing implementation is located in `src/rubbleloop/llm/spatial_routing.py` and is integrated into `src/rubbleloop/llm/orchestrator.py`.
+
+The implementation follows a hybrid routing approach combining deterministic intent detection, MCP tool candidate selection, Gemini function calling, geographic context, and response grounding safeguards.
+
+No additional dependencies or direct spatial analysis operations were introduced into the LLM layer.
+
+### Supported Spatial Intents
+
+| Intent | Relevant MCP tools |
+| --- | --- |
+| Debris | get_debris_statistics, get_debris_by_area, get_residential_debris_exposure |
+| Buildings | get_building_damage, get_features_by_area |
+| Roads | get_road_damage, get_features_by_area |
+| Population | get_locality_population, get_population_exposure |
+| Clusters | get_debris_clusters |
+| Reconstruction priority | get_priority_ranking, get_locality_priority_comparison |
+| Facilities | get_features_by_area |
+| Residential areas | get_residential_exposure, get_residential_debris_exposure, get_population_exposure, get_features_by_area |
+| Proximity | find_nearby_features |
+| Geography | resolve_location, get_area_geometry, get_area_relationships |
+
+Specialized combinations of intents identify candidates for population proximity to debris, cluster-facility proximity, and nearby features.
+
+Candidate tools are not an exclusive allowlist. Supporting geographic tools may be used when required.
+
+### Spatial Request Detection
+
+The routing module distinguishes spatial data requests from ordinary conversation and informational questions using Arabic and English patterns.
+
+Examples of spatial requests include:
+
+- How much debris is in Jabalia?
+- Show damaged roads.
+- Show population near debris.
+- كم كمية الركام في جباليا؟
+- اعرض الطرق المتضررة.
+
+General greetings and conceptual questions do not automatically require spatial analysis.
+
+### Geographic Context and Follow-ups
+
+The routing module uses the existing ConversationContext and geographic context implementation introduced in LLM-007.
+
+Contextual follow-ups can inherit analysis intents from the latest explicit spatial question. Explicit new analysis topics take precedence over inherited topics.
+
+Contextual guidance instructs the assistant to resolve newly named locations, reuse verified geographic areas only when appropriate, preserve geographic scope, and request clarification when necessary.
+
+Contextual candidates remain advisory and do not automatically enforce inherited analysis requirements.
+
+### Historical Evidence
+
+Explicit repetition and summarization requests are recognized in Arabic and English.
+
+Historical evidence eligibility checks consider the latest conversation turn, matching tool calls and results, relevant tool candidates, usable evidence, and unresolved geographic context.
+
+Historical guidance instructs the assistant to preserve the original geographic scope, parameters, units, and limitations and not present historical results as newly executed analysis.
+
+These checks provide advisory guidance rather than strict runtime enforcement of historical evidence eligibility.
+
+### Grounding and Fallback Behavior
+
+For recognized direct spatial data requests, the routing layer checks whether relevant usable MCP evidence was obtained.
+
+When required evidence is missing, the assistant returns a localized fallback instead of presenting unsupported spatial statistics. Response validation marks the answer as lacking evidence and records a warning.
+
+Existing LLM-009 grounding fallback behavior and geographic clarification handling are preserved.
+
+Valid zero-valued results are distinguished from missing values.
+
+### Testing
+
+LLM-006 introduces 306 additional tests covering:
+
+- Arabic and English spatial intent detection.
+- Spatial and informational request classification.
+- MCP tool candidate selection.
+- Specialized combinations of spatial intents.
+- Relevant evidence checks and localized fallback behavior.
+- Geographic context and contextual follow-ups.
+- Historical evidence eligibility and guidance.
+- Orchestrator integration.
+- Bilingual routing equivalence.
+
+The LLM regression suite completed with 1192 passing tests and 719 deselected tests before the final repository-wide regression.
+
+Tests use mocked Gemini and MCP responses and do not require live provider API calls.
+
+The repository-wide regression completed with 1908 passing
+tests, 1 skipped test, and 2 deselected tests.
+
+The two deselected tests require Windows symlink permissions.
+They remain unchanged and should be executed by GitHub CI.
+
+### Current Limitations
+
+- Intent detection is pattern-based and does not cover every possible natural-language formulation.
+- Contextual routing and historical evidence guidance remain advisory.
+- Chained implicit follow-ups are not fully supported.
+- Candidate tool selection does not guarantee that a tool supports the requested geographic scope or analysis parameters.
+- Evidence checks establish candidate-tool relevance but do not independently verify every numerical claim or every requested analysis component.
+- Historical conversation turns do not preserve their original response validation status.
+- Live Gemini tool selection and end-to-end spatial visualization behavior require further integration testing.
+- Multiple-analysis handling is addressed separately in LLM-008.
+- Spatial output and visualization integration are addressed separately in MCP-008 and MCP-009.
+
+### Task Status
+
+Implementation, bilingual routing coverage, documentation,
+and local repository-wide regression testing completed.
+Pull request review, CI validation, and merge are pending.
