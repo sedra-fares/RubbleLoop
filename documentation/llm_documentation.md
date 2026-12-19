@@ -1545,3 +1545,174 @@ share one aggregate profile. Conflicting truncation flags are omitted from
 that profile and preserved in individual analyses. Display profiles are
 omitted when empty and removed from the provider-facing copy. See the
 [MCP-009 mapping](mcp_tools_documentation.md#mcp-009---visualization-metadata).
+
+## LLM-010 — Final MCP and assistant integration testing
+
+### Objective and test boundaries
+
+Verify evidence and scope from a question through model tool calls, MCP,
+assistant validation, public analyses, visualization and workspace delivery.
+The starting point was main at 0731084 (PR #74). The audit separated
+existing protocol, policy and schema coverage from missing cross-layer checks.
+No frontend, backend, scoring, source data or spatial calculation changed.
+
+### Coverage matrix
+
+| Concern | Test path | Verified outcome |
+|---|---|---|
+| Discovery and tool arguments | Existing MCP server, tool registry and validation tests plus new stdio checks | 19 registered tools including health. Internal health excluded from provider definitions. Invalid eps raises MCPToolError over stdio and the session still answers health. |
+| Routing and execution | 20 English/Arabic pairs in test_llm_integration.py | Candidate membership tested separately from scripted provider choices. Real tool input schemas, orchestrator, service and FastAPI response validation. Synthetic execution values reach provider function responses. |
+| Limits and errors | Existing orchestrator, safe execution, MCP client and error handling tests | Unknown names, invalid inputs, malformed payloads, call and round limits, sanitized failures. |
+| Geography | Bilingual session tests plus geographic guard, context and provenance suites | Resolve before use, reuse on implicit follow-up, reject stale IDs after a switch, locality to neighborhood, multiple areas, ambiguity, unknown and failed resolution. |
+| Session boundaries | Two-turn fixture, session manager and concurrency tests | New/reset sessions reject unverified IDs. Eviction removes old measurement evidence while verified area context can persist. |
+| Multi-analysis | New API tests plus multiple_analysis and assistant_service suites | Complete, partial, unavailable and undetermined coverage, repeated DBSCAN IDs with distinct parameters, available results retained when another call fails. |
+| Grounding | Response validation, historical evidence and grounding suites plus new negative cases | Zero preserved. Null measurements, descriptive wrappers, malformed result containers and foreign area rows cannot independently substantiate the tested requests. |
+| Display metadata | MCP-009 tests and the real stdio-to-workspace case | Local and remapped indexes, different parameter sets, conflicting truncation, area references, strict retrieval fields and reduced model copies. |
+| Delivery | Workspace tests plus new local feature and area retrieval | Exact native FIDs and hotspot IDs, pagination, missing IDs, page bounds, geometry, CRS and display properties. Missing population export gives HTTP 503. |
+| Live model | Opt-in smoke script | Four requests with real provider, local MCP processes and in-process API. No browser or frontend rendering. |
+
+### Bilingual scenarios
+
+All 40 parametrized cases passed. The scripted provider emits calls and a
+sentinel answer. Tests check routing membership, exact returned fixture data,
+tool identities, status, validation and fallback markers. The scripts do not
+predict a mandatory live Gemini call order. Fixture identifiers such as
+`fixture-A` are synthetic. For example, the synthetic total is 12 metric
+tonnes, the locality result is zero, the building record count is 3 and
+estimated population is 7. These are not Gaza statistics.
+
+| Paired questions | Expected evidence or behavior |
+|---|---|
+| Gaza-wide debris, named locality, hotspots | Statistics, resolved area rows, DBSCAN cluster summaries |
+| Building damage, road damage, residential exposure | Selected records, length in metres, exposed sites |
+| Population exposure, reconstruction priorities | Modeled estimates and relative scores |
+| Population near debris, facilities near clusters, schools near debris | Dissolved buffer estimate, cluster proximity or nearby target features |
+| Boundaries, comparison of two places, locality priority | Resolved area geometry, distinct scoped results or locality ranking |
+| Debris with building damage, debris with population, priorities with residential exposure | Independent results and complete coverage for the recognized requirements |
+| Definition, unavailable road analysis, partially failed combined request | No spatial delivery, localized fallback, or localized partial notice |
+
+Coverage is preliminary. The service omits undetermined coverage, including
+informational, boundary-only and specialized proximity requests. Two parameter
+sets remain separate analyses even when coverage counts just one intent.
+Coverage does not prove every requested parameter value was supplied.
+
+### Reproduced defects and stabilization
+
+- Metadata, labels, selectors and status text previously made a null or empty
+  result appear usable. Analytical evidence now looks past those fields,
+  rejects malformed result containers and ignores text-only measurements.
+  Zero remains evidence. Two existing visualization fixtures now supply the
+  underlying synthetic observations alongside metadata. Assertions are retained.
+- A generic feature tool could pass the candidate-name check for a different
+  layer. A global total could also stand in for a single resolved locality.
+  Unavailable requirement coverage now triggers the localized routing fallback,
+  with clarification taking precedence. Debris and population requirements
+  bind to a single current resolution. Explicit conflicting area codes in
+  returned debris rows trigger a tool error.
+- A contextual follow-up could use historical evidence alone, or a fresh
+  resolution without a measurement. Recognized analytical follow-ups now
+  require relevant current results. Explicit requests to repeat a previous
+  result still use history. A stale result is not new geographic evidence.
+- “Debris hotspots” and “بؤر الركام” produced false partial coverage because
+  the cluster modifier was counted as an independent total. Compound phrases
+  now require clusters alone. Separate total and hotspot requests remain distinct.
+- A comparison of debris and population in both places could report complete
+  coverage with one population missing. Explicit “in both”, “for each of” and
+  “في كل من” scope now expands these two requirements across resolved areas.
+  The bilingual tests check the missing area and completion after the last row.
+
+### Pre-merge review
+
+Four more deterministic cases reproduced three edge cases in the original
+fixes. Numeric metadata and pagination flags alone are excluded from
+measurements. A supporting lookup no longer narrows explicit Gaza-wide
+wording in the tested English and Arabic totals. A place-only contextual
+follow-up inherits the previous analytical topic for coverage, so a new
+locality resolution followed by a global total cannot validate that request.
+The scope rules target recognized phrases and do not parse arbitrary mixed
+regional and local instructions. All original service fixture assertions
+remain in place.
+
+### Transport, local data and delivery
+
+In the optional snapshot test, only the provider is scripted. The real MCP
+client discovers tools, resolves جباليا, then requests facility points in the
+resolved area, the boundary and DBSCAN hotspots (eps 250 m, min_samples 5).
+The provider copy omits geometry and display profiles. The original evidence
+supplies workspace instructions and profiles. Following those instructions
+returned area coordinates and bbox, EPSG:4326 features with advertised
+properties, and distinct IDs across pages. No official code or measured total
+is hardcoded. The existing snapshot suite also exercises the analytical tools.
+Absent vector/lookup inputs skip the optional case. Population delivery
+depends on the precomputed export described in MCP-008.
+
+### Opt-in Gemini smoke test
+
+With the project environment activated, local datasets available and the
+existing Gemini configuration supplied privately, run from the repository root.
+
+```powershell
+python scripts/llm010_smoke.py --live
+```
+
+The script requests up to seven answers, each potentially requiring multiple
+provider calls. It sends questions and reduced tool evidence to Gemini and
+may use quota. It prints structural outcomes without credentials or answer
+text. It is excluded from automatic pytest collection.
+
+**Final live verification passed all seven requests in one run.** The first four repeat the earlier smoke scenarios after the scope and evidence fixes. The last three extend the check. Locality codes were checked against local resolver results.
+
+| Request | Available analysis | Observed delivery |
+|---|---|---|
+| English debris in Jabalia | get_debris_by_area | Complete, one boundary |
+| Projected 2025 population there | get_locality_population | Same locality boundary, coverage omitted |
+| اعرض بؤر الركام في قطاع غزة | get_debris_clusters | Complete, one feature request |
+| Total debris and building damage across Gaza | get_debris_statistics and get_building_damage | Complete, metrics only |
+| Follow-up switching to Beit Lahiya | resolve_location then get_locality_population | Correct new locality boundary, coverage omitted |
+| Compare Jabalia and Beit Lahiya debris | Two resolutions and two get_debris_by_area calls | Complete, both expected boundaries |
+| Show debris in Rafah | resolve_location, ambiguous | Clarification required, no evidence, coverage or visualization |
+
+These observations verify tool use, validated response structure and
+retrieval. They do not prove every natural-language claim, unit, date or
+caveat is faithfully restated. Population projections are not observed
+current residents. Intent detection uses patterns, not general language
+understanding. Arbitrary mixed scopes, unstated locations, unsupported claims
+and all possible live call sequences cannot be certified by these checks.
+No live frontend rendering, deployment or exhaustive dataset validation was performed.
+
+### Reproduction and final results
+
+Run from the repository root with the existing Python environment. Each
+Windows run uses a dedicated pytest directory. The initial baseline used the
+existing suite command before the new test module existed.
+
+```powershell
+$env:PROJ_DATA = (Resolve-Path .venv/Lib/site-packages/pyproj/proj_dir/share/proj).Path
+$env:PROJ_LIB = $env:PROJ_DATA
+python -m pytest tests/test_llm_integration.py -q --tb=short --basetemp="../llm010-$([guid]::NewGuid())"
+python -m pytest tests -q --tb=short -k "mcp or llm or backend_workspace" --ignore=tests/test_llm_integration.py --basetemp="../llm010-$([guid]::NewGuid())"
+python -m pytest tests -q --tb=short -k "not test_symlink_cannot_escape_repository and not test_configuration_file_cannot_escape_repository" --basetemp="$env:TEMP\rubbleloop-llm010-final" -rs
+python -m pip check
+```
+
+| Run | Passed | Failed | Skipped | Deselected |
+|---|---:|---:|---:|---:|
+| Existing baseline | 1690 | 0 | 0 | 530 |
+| Final LLM-010 including both stdio paths | 76 | 0 | 0 | 0 |
+| Existing MCP, LLM and workspace regression | 1690 | 0 | 0 | 530 |
+| Initial full regression (120.15 seconds) | 2289 | 0 | 1 | 2 |
+| Final full regression (163.70 seconds) | 2293 | 0 | 1 | 2 |
+
+The full run excluded only the two named Windows symlink privilege tests.
+The one platform skip was the historical UNEP filename round trip in
+`test_unep_debris.py`. The reference filename contains a newline that Windows
+cannot represent. All new integration tests ran with the local snapshot.
+
+### Phase 5 workstream status
+
+Nine assigned tasks are on main. LLM-010 has passed local automated,
+snapshot and live provider verification. Its merge will complete the ten
+assigned MCP and LLM tasks. Frontend rendering and deployment remain
+unverified separately.
+Pip reported no broken requirements and warned about an existing incomplete
+pip distribution cleanup. No dependency changes were made.

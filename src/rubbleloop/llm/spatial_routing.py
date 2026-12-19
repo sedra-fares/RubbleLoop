@@ -302,6 +302,11 @@ def apply_spatial_routing_fallback(
     ):
         return answer
 
+    return missing_spatial_evidence_message(question)
+
+
+def missing_spatial_evidence_message(question: str) -> str:
+    """Shared fallback for missing tool, scope or follow-up evidence."""
     if detect_language(question) == "ar":
         return (
             "لم يتم الحصول على نتائج مكانية مناسبة "

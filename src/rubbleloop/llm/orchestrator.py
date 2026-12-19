@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass, replace
 from typing import Any
 from rubbleloop.llm.response_validation import (
+    NON_ANALYTICAL_TOOLS,
     ResponseValidation,
     validate_response,
 )
@@ -12,7 +13,9 @@ from rubbleloop.llm.response_validation import (
 from rubbleloop.llm.spatial_routing import (
     build_spatial_routing_guidance,
     build_contextual_routing_guidance,
-    apply_spatial_routing_fallback,
+    get_contextual_candidate_tools,
+    detect_spatial_intents,
+    missing_spatial_evidence_message,
     should_apply_spatial_routing_fallback,
     build_historical_reuse_guidance,
 )
@@ -355,6 +358,9 @@ class RubbleLoopOrchestrator:
         analysis_requirements = build_analysis_requirements(
             question
         )
+        # A place-only follow-up inherits the topic, never the old area or value.
+        if contextual_guidance and not detect_spatial_intents(question):
+            analysis_requirements = build_analysis_requirements(context.latest_turn.question)
 
         system_instruction = (
             SYSTEM_INSTRUCTION
@@ -433,11 +439,8 @@ class RubbleLoopOrchestrator:
                         for area in resolved_context.areas
                     )
 
-                    scoped_requirements = (
-                        scope_analysis_requirements(
-                            analysis_requirements,
-                            required_areas,
-                        )
+                    scoped_requirements = scope_analysis_requirements(
+                        analysis_requirements, required_areas, question=question,
                     )
 
                     analysis_coverage = evaluate_analysis_coverage(
@@ -459,16 +462,23 @@ class RubbleLoopOrchestrator:
                     )
 
 
-                    if routing_rejected and not has_unavailable_analysis(
-    current_results
-):
-                      grounded_answer = (
-                      apply_spatial_routing_fallback(
-            question=question,
-            answer=grounded_answer,
-            tool_results=current_results,
-        )
-    )
+                    # Candidate names alone cannot verify a layer or area.
+                    if not geographic_blocked:
+                        if analysis_coverage.status == "unavailable":
+                            routing_rejected = True
+                        elif contextual_guidance:
+                            candidates = (
+                                get_contextual_candidate_tools(question, context)
+                                - NON_ANALYTICAL_TOOLS
+                            )
+                            if candidates and not any(
+                                analysis.status == "available" and analysis.tool_name in candidates
+                                for analysis in analyses
+                            ):
+                                routing_rejected = True
+
+                    if routing_rejected and not has_unavailable_analysis(current_results):
+                        grounded_answer = missing_spatial_evidence_message(question)
 
 
                     validation = validate_response(
@@ -607,6 +617,15 @@ class RubbleLoopOrchestrator:
                             call.name,
                             arguments,
                         )
+                        if call.name == "get_debris_by_area" and arguments.get("area_code"):
+                            field = arguments["area_type"] + "_code"
+                            rows = payload.get("results")
+                            if isinstance(rows, list) and any(
+                                not isinstance(row, dict)
+                                or (field in row and row[field] != arguments["area_code"])
+                                for row in rows
+                            ):
+                                raise MCPToolError("Debris result does not match the requested area.")
 
                         tool_result = ToolResult(
                             name=call.name,

@@ -1055,6 +1055,7 @@ def test_service_preserves_spatial_metadata(
             ToolResult(
                 name="get_debris_by_area",
                 result={
+                    "results": [{"locality_code": "MOCK_001", "debris_tonnes": 5000}],
                     "spatial_metadata": mock_spatial_metadata
                 },
             ),
@@ -1190,6 +1191,7 @@ def test_service_deduplicates_spatial_references(
     tool_result = ToolResult(
         name="get_debris_by_area",
         result={
+            "results": [{"locality_code": "MOCK_001", "debris_tonnes": 5000}],
             "spatial_metadata": mock_spatial_metadata
         },
     )

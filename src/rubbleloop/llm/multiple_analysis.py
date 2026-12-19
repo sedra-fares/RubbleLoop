@@ -1,7 +1,8 @@
 """Individual analysis results and evidence provenance."""
 
+import re
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 from rubbleloop.llm.error_handling import detect_language
 from rubbleloop.llm.provider import ToolCall, ToolResult
@@ -325,6 +326,16 @@ def build_analysis_requirements(
 
     intents = detect_spatial_intents(question)
 
+    # A debris hotspot is a single DBSCAN result. Keep independent requests
+    # such as "total debris and hotspots" separate.
+    if "clusters" in intents:
+        remaining = re.sub(
+            r"\b(?:debris|rubble)\s+(?:hotspots?|clusters?)\b|(?:تجمعات|بؤر|عناقيد) الركام",
+            "", question, flags=re.IGNORECASE,
+        )
+        if "debris" not in detect_spatial_intents(remaining):
+            intents = intents - {"debris"}
+
     # Compound spatial intents require specialized handling.
     # Do not incorrectly treat their components as independent
     # analysis requirements.
@@ -384,10 +395,39 @@ def apply_partial_analysis_notice(
 def scope_analysis_requirements(
     requirements: tuple[AnalysisRequirement, ...],
     required_areas: tuple[AnalysisArea, ...],
+    *,
+    question: str = "",
 ) -> tuple[AnalysisRequirement, ...]:
-    """Scope a single analysis requirement to resolved areas."""
+    """Scope current-turn measurements without guessing mixed-area intent."""
 
     areas = tuple(dict.fromkeys(required_areas))
+
+    # A supporting Gaza lookup is not a request for a city/governorate total.
+    if len(areas) == 1 and re.search(
+        r"\b(?:Gaza-wide|across (?:the )?Gaza(?! (?:City|Governorate))|"
+        r"in (?:the )?Gaza Strip)\b|(?:في|على مستوى) قطاع غزة", question, re.I
+    ):
+        return requirements
+
+    if question and len(areas) == 1:
+        return tuple(
+            replace(req, area=areas[0])
+            if req.area is None and req.requirement_id in {"debris", "population"}
+            else req
+            for req in requirements
+        )
+
+    # Explicit shared scope: each measurement is required in each place.
+    if (
+        len(areas) > 1
+        and {req.requirement_id for req in requirements} == {"debris", "population"}
+        and re.search(r"\b(?:in|for) (?:both|each of)\b|في كل من", question, re.I)
+    ):
+        return tuple(
+            scoped
+            for req in requirements
+            for scoped in scope_analysis_requirements((req,), areas)
+        )
 
     if len(requirements) != 1 or len(areas) < 2:
         return requirements
