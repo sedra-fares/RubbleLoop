@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 120" preserveAspectRatio="none">
+  <defs>
+    <g id="buildings">
+      <path d="M0 102V67h18V49h13V38h4v11h13v10h15v43H0Zm68 0V63h15V52h10V40h5v12h12v50Zm53 0V75h13V56h17v-9h4v9h25v46Z"/>
+      <path d="M16 61h5v17h-5zm20 0h8v10h-8zm16 16h6v14h-6zm30-10h7v14h-7zm14 1h7v10h-7zm37 12h6v12h-6zm15-11h8v11h-8zm15 2h8v9h-8z" fill="#f8f4e9"/>
+    </g>
+    <linearGradient id="fade" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#c8b99e"/>
+      <stop offset="1" stop-color="#f0e6d3" stop-opacity=".47"/>
+    </linearGradient>
+  </defs>
+  <g fill="#d8c8ad">
+    <use href="#buildings" transform="translate(-27 -2) scale(.9 1.04)"/>
+    <use href="#buildings" transform="translate(465 23) scale(1.12 .75)"/>
+    <use href="#buildings" transform="translate(697 15) scale(.84 .83)"/>
+    <use href="#buildings" transform="translate(1324 16) scale(.8 .84)"/>
+    <use href="#buildings" transform="translate(1460 -8) scale(.92 1.1)"/>
+  </g>
+  <path fill="url(#fade)" d="M0 102q108-30 193-6t219 8q148-24 287-16t227 12q125-35 263-16t201 10q118-18 210-1v27H0Z"/>
+</svg>

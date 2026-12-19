@@ -1,6 +1,6 @@
 # RubbleLoop Frontend
 
-> For the merged Phase 5 assistant and workspace interfaces, use the [frontend integration handover](geoai_frontend_handover.md). This guide describes the frontend already on main and does not certify the separate frontend development branch.
+See the [merged GeoAI contract and setup handover](geoai_frontend_handover.md) for the upstream delivery interface.
 
 ## Overview
 
@@ -31,55 +31,36 @@ Default frontend URL: http://localhost:8501
 
 Default backend URL: http://127.0.0.1:8000
 
-## Frontend Structure
+## Application pages
 
-- `frontend/app.py`: Main Streamlit application and navigation.
-- `frontend/api_client.py`: Shared HTTP client and error handling.
-- `frontend/__init__.py`: Frontend package initialization.
-- `frontend/map_view.py`: Interactive geographic maps and layers.
-- `frontend/statistics_view.py`: Spatial statistics and charts.
-- `frontend/hotspots_view.py`: DBSCAN cluster visualization.
-- `frontend/priority_view.py`: Residential priority map and ranking.
-- `frontend/assistant_view.py`: AI chat and conversation controls.
+- **Overview** presents the project and four dataset totals. Debris and building totals come from the existing analysis endpoints. The road card counts records in the UNOSAT road layer metadata. Population is the WorldPop estimate in mapped residential zones from the population exposure endpoint. It does not represent the full Gaza population. System diagnostics list backend status and configured dataset availability.
+- **AI Workspace** combines the assistant transcript, a Folium map and a four-tab results panel. The analysis selector also opens the live residential priority and DBSCAN hotspot results. Choose **Explore map** for independent exploration or **Assistant results** to return to the latest reply. Open **Map layers** for the single layer picker, geographic filters in Explore mode, independent boundary visibility, feature limits, refresh and **Spatial statistics**. Hover for a summary and click a source feature for its attributes. The layer picker also contains the parameters and selection controls for the two dedicated analyses. Only submitting a question or pressing a suggested question calls the chat provider.
 
-## Backend Configuration
+The [Phase 5 acceptance report](frontend_final_acceptance.md) records task coverage, verification and known limitations. The module names in the sections below describe tools inside the two-page app.
 
-The API client uses the RUBBLELOOP_API_URL environment
-variable when provided.
+The buttons navigate in the same Streamlit session, with shareable `?page=overview` and `?page=workspace` routes. Conversation state is scoped to the backend URL. New conversation releases the backend session before discarding its transcript.
 
-Otherwise, it connects to http://127.0.0.1:8000.
+## Frontend structure
 
-## Implemented Features
+- `frontend/app.py`, `navigation.py` and `theme.py` provide the shell and route handling.
+- `frontend/overview_view.py` and `components.py` render the landing page and shared metric cards.
+- `frontend/workspace_view.py` and `workspace_map.py` combine the existing assistant, spatial data, hotspot and priority modules.
+- `frontend/api_client.py` provides the shared backend connection. Set `RUBBLELOOP_API_URL` to override the default at `http://127.0.0.1:8000`.
+- `frontend/assets/` holds the stylesheet, local logo and overview art. The generated hero depicts an illustrative scene and a fictional thematic map.
 
-- Application layout and sidebar navigation.
-- Backend health monitoring.
-- API version display.
-- Approved vector layer availability.
-- Dataset availability indicators.
-- Connection and API error handling.
-- Reusable JSON API client.
+## Assistant visualization
 
-## Application Modules
+The workspace uses `POST /assistant/ask`, `GET /assistant/health` and the existing session deletion endpoint. It displays individual analysis groups without combining their metrics. Select an analysis in **Map layers** to view its coverage, statistics, limitations and geometry. The current reply replaces the previous result. The transcript and manual map settings remain in the Streamlit session.
 
-- Overview
-- Interactive Map
-- Spatial Statistics
-- Debris Hotspots
-- Priority Analysis
-- AI Assistant
+Workspace instructions select the matching area or layer using `reference_index`. Layer profiles use the same group’s `layer_index`. Exact features are retrieved by `POST /workspace/features` with the original IDs and any `eps`, `min_samples` or `distance_m` supplied with that reference. Profile labels, attributes and units are presentation metadata. The map fits returned WGS84 bounds, follows `next_offset`, and reports missing IDs, null geometry and analysis truncation. Area instructions use `GET /areas/geometry`. Coverage concerns recognized requirements and may be absent. An unsupported instruction or a clarification produces no inferred features.
 
-The Overview module is implemented in FE-001.
+Overview reads `GET /workspace/overview`. Overview and assistant delivery resolve source IDs through `GET /workspace/sources`. The card for estimated people covers mapped residential zones. An unavailable section remains unavailable, and a valid zero is displayed as zero.
 
-The Interactive Map module is implemented in FE-002.
-
-The Spatial Statistics module is implemented in FE-003.
-The Debris Hotspots module is implemented in FE-004.
-
-The Priority Analysis module is implemented in FE-005.
-The AI Assistant module is implemented in FE-006.
-All six navigation modules are implemented.
+**Explore map** uses the existing geographic lists, boundaries and `GET /layers/{layer_name}/features`, independently of assistant state. Direct priority and DBSCAN modes continue to use official analysis and GeoJSON endpoints. Optional unfiltered road/building enrichment still matches source records by `OBJECTID`. Tile rendering requires browser connectivity. A missing population exposure export affects the exact residential population geometry and does not imply an unavailable raster or a zero population estimate.
 
 ## Testing
+
+Run the frontend regression suite with `python -m pytest -q tests/test_frontend*.py`. See the [Phase 5 acceptance report](frontend_final_acceptance.md) for the verification scope and remaining limitations.
 
 Run the frontend API client tests:
 
@@ -255,17 +236,16 @@ python -m pytest tests/test_frontend_statistics.py -v
 - Run existing DBSCAN analysis through GET `/analysis/hotspots`.
 - Default parameters: eps 250 metres (configured EPSG:32636), min_samples 5.
 - UI bounds: 1–2,000 metres and 1–100 samples, for interactive use.
-- Retrieve all debris geometries in pages of at most 5,000 through
-  `/layers/unep_debris_gaza/features`, using offset and native FID joins.
+- Use `/analysis/debris/geojson` for cells or `/analysis/hotspots/geojson` for outlines at the same parameters. Verify identifiers and cluster assignments or counts.
 - Show summary metrics, cluster selection, optional noise display, map
   tooltips, ranked top-ten known debris chart and detailed cluster table.
-- Store the last successful analysis in session state; rerun explicitly
-  to refresh. No DBSCAN calculations run in the frontend.
+- Cache successful results by API URL and parameters for five minutes.
+  Use Refresh data to reload. No DBSCAN calculations run in the frontend.
 - Cluster colors may repeat; gray denotes noise. Clusters are based on
   centroid proximity, not debris quantity or safety. Unknown-only
   cluster totals are shown as N/A rather than zero.
 - Results cover the configured dataset, not the geographic selection
-  on the Interactive Map. Geometry paging assumes stable source data.
+  in Explore map. Geometry paging assumes stable source data.
 
 Run focused tests:
 
@@ -275,17 +255,15 @@ Run focused tests:
 
 - Read GET `/analysis/priority` and preserve its existing ranks, scores,
   score scale and fixed weights (40/30/20/10 in the current model).
-- Retrieve residential polygons through GET
-  `/layers/residential_areas_gaza/features` with bounded offset pagination;
-  match records by the `osm_id` property, not the native feature ID.
+- Retrieve `/analysis/priority/geojson` and match by the `osm_id` property. The integration checker independently joins paginated residential source polygons.
 - Validate scores, ranks, counts, weights, complete geometry retrieval
-  and one-to-one join identifiers. Display an error instead of incomplete results.
+  and one-to-one join identifiers. If geometry validation fails, keep verified statistics and report the missing map.
 - Show summary metrics, model weights, a score-colored map, selected-area
   rank and criterion breakdown, top-ten chart and complete ranking table.
 - All ranked polygons are shown by default; optionally focus the map on the
   selected area. Color intervals are equal-width visualization bands only.
 - The ranking chart uses a fixed 0–100 axis and no zoom/pan selection.
-- Store results in session state per API URL; refresh explicitly. The map
+- Cache results per API URL for five minutes or until Refresh data. The map
   selection does not recalculate scores or change the full ranking.
 - Weighted points explain the backend result approximately (input scores
   are rounded). No priority scoring algorithm or weights are changed.

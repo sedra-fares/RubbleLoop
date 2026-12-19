@@ -1,0 +1,22 @@
+
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 80 80"
+     role="img"
+     aria-label="RubbleLoop logo">
+
+  <!-- Limestone block -->
+  <path d="M24 9 L44 2 L63 10 L43 18Z" fill="#F4E8CE"/>
+  <path d="M24 9 L43 18 L43 36 L24 27Z" fill="#D9C6A5"/>
+  <path d="M43 18 L63 10 L63 28 L43 36Z" fill="#B9A98B"/>
+
+  <!-- Green block -->
+  <path d="M8 43 L28 36 L47 44 L27 52Z" fill="#A9BAA0"/>
+  <path d="M8 43 L27 52 L27 70 L8 61Z" fill="#829477"/>
+  <path d="M27 52 L47 44 L47 62 L27 70Z" fill="#657D65"/>
+
+  <!-- Terracotta block -->
+  <path d="M43 35 L62 28 L79 36 L60 44Z" fill="#D59B75"/>
+  <path d="M43 35 L60 44 L60 62 L43 53Z" fill="#B76F54"/>
+  <path d="M60 44 L79 36 L79 54 L60 62Z" fill="#99563D"/>
+
+</svg>
