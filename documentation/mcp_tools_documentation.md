@@ -1154,3 +1154,185 @@ export restored retrieval and estimates matched. Area geometry checks covered
 resolution, relationships, locality population, locality and neighborhood
 debris and locality priority. These are sample checks against local data,
 not verification of every possible query or a deployed frontend.
+
+## MCP-009 - Visualization metadata
+
+### Objective and ownership
+
+Describe the geometry and attributes a client can expect for an MCP-008
+selection. This adds no data reads, geometry processing, styling or analysis.
+The existing frontend handles rendering. The workspace still supplies delivery
+groups, reference indexes, source IDs, readiness, endpoints and map actions.
+Its retrieval responses are authoritative for actual geometries, missing IDs,
+pagination and bounds. A display profile does not certify availability.
+
+### Contract
+
+`spatial_output.py` attaches optional `map_profiles` to validated spatial metadata.
+`visualization.py` defines the supported properties and typed profiles.
+Empty lists are omitted. Existing area references, feature references, metrics,
+tool signatures and GeoJSON responses are unchanged.
+
+- A profile with scope `returned_features` uses a zero-based `layer_index` into
+  `spatial_metadata.feature_refs` or the containing assistant group's `layers`.
+  It gives the label, raw or derived origin, supported GeoJSON geometry types
+  and relevant feature properties. The referenced object retains the layer
+  name, identifier field, exact IDs and original parameters.
+- Each attribute gives its exact `field`, `meaning`, and `kind`. Continuous and
+  integer measurements require a unit. Text and categorical values have none.
+  A category can be a numeric code. The priority score alone advertises
+  the existing 0-100 scale. Preserve nulls and valid zeros. Use feature
+  properties only when present. No inferred thresholds or color scheme.
+- `truncated` compares returned rows with a known matching population before
+  the tool limit. It is omitted when that comparison is unavailable or
+  inapplicable, including exact residential and cluster filters. It describes
+  the referenced selection, independently of API pagination, nested facility
+  limits and assistant analysis coverage.
+- One `referenced_areas` profile covers each entry in the containing `areas`
+  list individually. `area_bbox` is the bbox from GET `/areas/geometry`
+  for that code. Geographic results can include both selected and related
+  areas. A whole intersecting feature may extend beyond the selected area.
+- `feature_page_bounds` means use the bounds from POST `/workspace/features`
+  for that page only. Bounds can be null. Neither extent source represents
+  a complete analysis extent. No coordinates are inferred or fetched by
+  MCP-009. All delivered map geometry uses EPSG:4326 longitude/latitude.
+  Projected calculations continue to use EPSG:32636.
+
+### Verified mapping
+
+P means Polygon or MultiPolygon, L means LineString or MultiLineString,
+and Pt means Point. These are supported families. The delivered geometry
+determines the actual type. Raw scope is limited to the returned area
+intersections or nearby targets supported by the calling tool. All nine
+use processed native `fid` with no retrieval parameters. Facility source
+attributes are separate from this identifier. See the MCP-008 matrix above
+for the full 18-tool scope and limitations.
+
+| Raw layer | Geometry | Advertised properties and interpretation |
+|---|---|---|
+| gaza_boundary | P | adm1_name (text, area name) |
+| unep_debris_gaza | P | debris_0725 (continuous, July 2025 metric tonnes) |
+| unosat_buildings_gaza | Pt | Grouped_Damage_Classes (category, recorded damage group) |
+| unosat_roads_gaza | L | RoadType (category, road type) |
+| osm_buildings_gaza | P | fclass (category), name (text) |
+| osm_roads_gaza | L | fclass (category), name (text) |
+| residential_areas_gaza | P | fclass (category), name (text). Boundary only for damage and allocated debris results. |
+| critical_facility_points_gaza | Pt | facility_type (category), name (text) |
+| critical_facility_polygons_gaza | P | facility_type (category), name (text) |
+
+| Derived layer | Geometry and selector | Scope, properties and limitations |
+|---|---|---|
+| debris_hotspots | P, cluster_id, eps and min_samples | Returned non-noise clusters. cell_count (integer cells), total_debris_tonnes (continuous known metric tonnes). Facility proximity references footprints only. |
+| residential_priority | P, osm_id, fixed analysis | Selected zones. final_priority_score (continuous score 0-100), priority_rank (integer rank). |
+| residential_population_exposure | P, osm_id, fixed export | Selected zones. estimated_population (continuous people, modeled pixel-center estimate). Requires the current MCP-008 export. |
+| population_near_debris_exposure | P, feature_id, distance_m | Dissolved buffer. estimated_population (continuous modeled people), buffered_area_km2 (continuous square kilometres). |
+| debris_clusters | P, source_fid, eps and min_samples | Backend only. Cell-level cluster_id is categorical. No MCP assignments or profile. |
+| road_damage_proximity | L, OBJECTID, distance_m | Backend only. road_length_m (continuous metres), nearby_building_count (integer buildings). No segment IDs in road summaries or profile. |
+
+Debris statistics and aggregate building and road results retain metrics only.
+Area rankings, locality population, area relationships and resolved locations
+use geographic references. Direct area geometry retains its original GeoJSON.
+Ambiguous and unresolved candidates generate no profile. Failed or unavailable
+analyses receive no display hints. Ordinary conversation remains unchanged.
+
+### Assistant and delivery
+
+The service reads original MCP evidence. Provider-facing reduced copies omit
+profiles. Each available analysis keeps its local indexes. Aggregate
+`visualization` remaps indexes after deduplicating equal references, including
+their parameters. Prefer `analyses` for individual metrics, geographic scope
+and limitations. Distinct parameter sets remain distinct even for identical IDs.
+Follow `workspace` instructions and POST only the indexed layer reference,
+with optional pagination. Display fields are forbidden in retrieval requests.
+
+For a workspace group, find the analysis with its `analysis_id` or use
+`visualization` for a null ID. For each ready layer instruction, take
+`layers[instruction.reference_index]` from that group and find the profile
+whose `layer_index` equals that same index. Never use the position in
+`map_profiles` as the layer index. An area profile has no layer index.
+Use the corresponding area instruction and `areas[reference_index]` for each
+boundary. Missing profiles leave existing delivery behavior unchanged.
+
+Each group allows at most one profile per layer index and one area profile.
+When several analyses share the same reference but disagree on truncation,
+the aggregate profile omits `truncated`. Each analysis retains its own flag.
+Schema validation rejects mismatched properties, units and orphan profiles.
+
+### Synthetic examples
+
+Synthetic MCP `spatial_metadata` object for one returned cluster.
+
+```json
+{
+  "analysis_type": "DebrisClusters",
+  "feature_refs": [{"layer_name":"debris_hotspots","id_field":"cluster_id","feature_ids":["0"],"eps":175.5,"min_samples":2}],
+  "metrics": [{"label":"Returned clusters","value":1,"unit":"clusters"}],
+  "map_profiles": [{
+    "scope":"returned_features","layer_index":0,"label":"DBSCAN hotspots",
+    "origin":"derived","geometry_types":["Polygon","MultiPolygon"],
+    "crs":"EPSG:4326","extent_source":"feature_page_bounds","truncated":true,
+    "attributes":[
+      {"field":"cell_count","meaning":"Cluster cells","kind":"integer","unit":"cells"},
+      {"field":"total_debris_tonnes","meaning":"Known debris total","kind":"continuous","unit":"metric tonnes"}
+    ]
+  }]
+}
+```
+
+Synthetic assistant response showing an area-only result with a valid zero.
+Optional fields are omitted for readability.
+
+```json
+{
+  "success":true,"session_id":"example","model":"mock","provider":"mock","rounds":1,
+  "answer":"The synthetic 2025 projection is zero people.",
+  "tools_used":["get_locality_population"],
+  "validation":{"is_valid":true,"has_evidence":true,"requires_clarification":false},
+  "visualization":{
+    "areas":[{"area_type":"locality","area_code":"001"}],
+    "metrics":[{"label":"2025 population (projection)","value":0,"unit":"people"}],
+    "map_profiles":[{"scope":"referenced_areas","geometry_types":["Polygon","MultiPolygon"],"crs":"EPSG:4326","extent_source":"area_bbox"}]
+  },
+  "analyses":[{
+    "analysis_id":"analysis-1","status":"available","tool_name":"get_locality_population",
+    "areas":[{"area_type":"locality","area_code":"001"}],
+    "metrics":[{"label":"2025 population (projection)","value":0,"unit":"people"}],
+    "map_profiles":[{"scope":"referenced_areas","geometry_types":["Polygon","MultiPolygon"],"crs":"EPSG:4326","extent_source":"area_bbox"}]
+  }]
+}
+```
+
+### Verification and remaining work
+
+| Windows pytest run | Passed | Failed | Skipped | Deselected |
+|---|---:|---:|---:|---:|
+| PR #73 baseline, MCP + LLM + backend_workspace | 1636 | 0 | 0 | 530 |
+| Initial dedicated test_mcp_visualization.py | 47 | 0 | 0 | 0 |
+| MCP + LLM + backend_workspace including MCP-009 | 1683 | 0 | 0 | 530 |
+| Initial full regression, 147.48 seconds | 2210 | 0 | 1 | 2 |
+| Final dedicated tests plus assistant delivery flow | 55 | 0 | 0 | 0 |
+| Final full regression, 93.13 seconds | 2217 | 0 | 1 | 2 |
+
+Only `test_symlink_cannot_escape_repository` and
+`test_configuration_file_cannot_escape_repository` were deselected in the
+full run due to Windows symlink privileges. Pip reported no broken requirements.
+Both synthetic examples validated against their respective schemas.
+
+The synthetic API test followed two hotspot analyses with identical IDs and
+different DBSCAN settings, a population buffer and a priority reference from
+MCP output through the assistant service and workspace delivery to feature
+retrieval. The provider and geometry producers were mocked in that test.
+
+Local data checks retrieved 35 features across all nine raw and four
+supported derived layers. All listed fields were present in those samples.
+Point, MultiLineString, Polygon and MultiPolygon geometries matched the
+declared families. Page bounds matched the union of returned feature extents.
+The locality 24552790 bbox matched the delivered area geometry. Hotspot cell
+counts (eps 250 m, min_samples 5), residential priority scores (0-100),
+residential population estimates and the 120 m dissolved buffer estimate
+matched the corresponding analytical rows. Units were checked against the
+analysis definitions. These samples do not guarantee export freshness,
+availability or field completeness in other datasets.
+
+No live Gemini or frontend rendering checks were performed. Broader
+assistant scenarios and end-to-end evaluation remain for LLM-010.

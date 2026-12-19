@@ -1534,3 +1534,14 @@ Further spatial output integration, visualization metadata, and end-to-end evalu
 Implementation, automated testing, bilingual comparison testing, documentation, and local repository-wide regression testing completed within the documented scope.
 
 Pull request review, CI validation, and merge are pending.
+
+## MCP-009 display profiles
+
+Optional `map_profiles` on `visualization` and each available `analyses` entry
+describe feature properties, geometry families and the authoritative extent
+source. A feature profile indexes its own group's `layers` via `layer_index`.
+An area profile covers each referenced area individually. Equal references
+share one aggregate profile. Conflicting truncation flags are omitted from
+that profile and preserved in individual analyses. Display profiles are
+omitted when empty and removed from the provider-facing copy. See the
+[MCP-009 mapping](mcp_tools_documentation.md#mcp-009---visualization-metadata).

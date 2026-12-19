@@ -3,9 +3,10 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from rubbleloop.data_access.geography import AreaType
+from .visualization import MapProfile, validate_profiles
 
 
 class ToolOutput(BaseModel):
@@ -53,6 +54,12 @@ class SpatialMetadata(ToolOutput):
     """Structured spatial context for an MCP tool result."""
 
     analysis_type: str = Field(min_length=1, pattern=r"\S")
+    map_profiles: list[MapProfile] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+    @model_validator(mode="after")
+    def check_profiles(self):
+        validate_profiles(self.map_profiles, self.areas, self.feature_refs)
+        return self
 
     areas: list[SpatialAreaReference] = Field(
         default_factory=list

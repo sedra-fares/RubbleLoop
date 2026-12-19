@@ -116,6 +116,9 @@ def reduce_tool_result(
         )
 
     payload = deepcopy(tool_result.result)
+    # Display hints are consumed from the original result by the assistant service.
+    if isinstance(payload, dict) and isinstance(payload.get("spatial_metadata"), dict):
+        payload["spatial_metadata"].pop("map_profiles", None)
 
     if tool_result.is_error:
         return ToolResult(

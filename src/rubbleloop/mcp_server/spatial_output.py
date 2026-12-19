@@ -4,6 +4,7 @@ import json
 from typing import TypeVar
 
 from . import schemas as s
+from .visualization import AreaProfile, layer_profile
 
 Output = TypeVar("Output", bound=s.SpatialToolOutput)
 
@@ -111,6 +112,25 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
     elif isinstance(result, s.AreaRelationshipsOutput):
         for item in [result.selected_area, *(r.related_area for r in result.results)]:
             area(item.area_type, item.area_code, item.name_en or item.name_ar)
+
+    if metadata.areas:
+        metadata.map_profiles.append(AreaProfile())
+    truncated = None
+    if isinstance(result, (s.FeaturesByAreaOutput, s.NearbyFeaturesOutput)):
+        truncated = result.returned_features < result.matched_features
+    elif isinstance(result, s.DebrisClustersOutput):
+        truncated = result.returned_clusters < result.cluster_count
+    elif isinstance(result, s.ClusterFacilityProximityOutput) and result.cluster_id is None:
+        truncated = result.returned_clusters < result.summary.total_clusters
+    elif model in _RESIDENTIAL and result.osm_id is None:
+        summary = result.summary
+        total = (summary.total_residential_zones if isinstance(result, s.PopulationExposureOutput)
+                 else summary.total_residential_areas)
+        truncated = result.returned_areas < total
+    for index, ref in enumerate(metadata.feature_refs):
+        profile = layer_profile(ref.layer_name, index, truncated)
+        if profile is not None:
+            metadata.map_profiles.append(profile)
 
     if metadata.areas or metadata.metrics or metadata.feature_refs:
         result.spatial_metadata = metadata
