@@ -2173,3 +2173,400 @@ def test_contextual_new_location_requests_resolution(setup):
     assert context.geographic_context.active_area is None
 
     client.call_tool.assert_called_once()
+
+def test_orchestrator_collects_analysis_results(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="The total debris is 5000 tonnes."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 5000,
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there in the Gaza Strip?"
+        )
+    )
+
+    assert len(result.analyses) == 1
+
+    analysis = result.analyses[0]
+
+    assert analysis.analysis_id == "analysis-1"
+    assert analysis.tool_name == "get_debris_statistics"
+    assert analysis.status == "available"
+    assert analysis.result == {
+        "total_known_debris_tonnes": 5000,
+    }
+
+    assert result.analysis_coverage.status == "complete"
+
+def test_orchestrator_detects_partial_analysis_coverage(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="The total debris is 5000 tonnes."),
+    ]
+
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 5000,
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "Show debris and damaged buildings "
+            "in the Gaza Strip."
+        )
+    )
+
+    assert len(result.analyses) == 1
+
+    coverage = result.analysis_coverage
+
+    assert coverage.status == "partial"
+    assert coverage.covered_requirements == ("debris",)
+    assert coverage.missing_requirements == ("buildings",)
+    assert "The total debris is 5000 tonnes." in result.answer
+
+    assert (
+        "Not all requested analysis results"
+        in result.answer
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+
+    assert (
+        "Only partial analysis coverage was obtained."
+        in result.validation.warnings
+    )
+
+def test_orchestrator_ordinary_chat_has_no_analyses(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.return_value = (
+        model_response(text="Hello! How can I help you?")
+    )
+
+    result = asyncio.run(
+        assistant.ask("Hello")
+    )
+
+    assert result.analyses == ()
+    assert result.analysis_coverage.status == "undetermined"
+
+    client.call_tool.assert_not_called()
+
+def test_orchestrator_detects_unavailable_analysis(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text="Debris statistics are unavailable."),
+    ]
+
+    client.call_tool.return_value = {}
+
+    result = asyncio.run(
+        assistant.ask(
+            "How much debris is there in the Gaza Strip?"
+        )
+    )
+
+    assert len(result.analyses) == 1
+    assert result.analyses[0].status == "unavailable"
+
+    coverage = result.analysis_coverage
+
+    assert coverage.status == "unavailable"
+    assert coverage.covered_requirements == ()
+    assert coverage.missing_requirements == ("debris",)
+
+@pytest.mark.parametrize(
+    "available_codes,expected_status",
+    [
+        (
+            ("test-jabalia", "test-rafah"),
+            "complete",
+        ),
+        (
+            ("test-jabalia",),
+            "partial",
+        ),
+        (
+            ("test-rafah",),
+            "partial",
+        ),
+        (
+            (),
+            "unavailable",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "question,partial_notice",
+    [
+        (
+            "Compare debris quantities in Jabalia and Rafah.",
+            "Not all requested analysis results",
+        ),
+        (
+            "قارن كمية الركام بين جباليا ورفح.",
+            "لم يتم الحصول على جميع نتائج",
+        ),
+    ],
+)
+def test_orchestrator_multiple_geographic_areas(
+    setup,
+    available_codes,
+    expected_status,
+    question,
+    partial_notice,
+):
+    assistant, provider, client, session = setup
+
+    analysis_calls = [
+        ToolCall(
+            name="get_debris_by_area",
+            arguments={
+                "area_type": "locality",
+                "area_code": code,
+            },
+        )
+        for code in (
+            "test-jabalia",
+            "test-rafah",
+        )
+    ]
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[
+                resolve_call("Jabalia"),
+                resolve_call("Rafah"),
+            ]
+        ),
+        model_response(calls=analysis_calls),
+        model_response(
+            text="Here are the available debris results."
+        ),
+    ]
+
+    client.call_tool.side_effect = [
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "test-jabalia",
+                },
+            ],
+        },
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "test-rafah",
+                },
+            ],
+        },
+        *[
+            {"debris_tonnes": 5000}
+            if code in available_codes
+            else {}
+            for code in (
+                "test-jabalia",
+                "test-rafah",
+            )
+        ],
+    ]
+
+    result = asyncio.run(
+        assistant.ask(question)
+    )
+
+    assert result.validation.is_valid
+    assert len(result.analyses) == 2
+
+    assert result.analysis_coverage.status == expected_status
+
+    assert result.analyses[0].area.area_code == (
+        "test-jabalia"
+    )
+
+    assert result.analyses[1].area.area_code == (
+        "test-rafah"
+    )
+
+    assert result.analysis_coverage.covered_requirements == tuple(
+        f"debris:locality:{code}"
+        for code in (
+            "test-jabalia",
+            "test-rafah",
+        )
+        if code in available_codes
+    )
+
+    assert result.analysis_coverage.missing_requirements == tuple(
+        f"debris:locality:{code}"
+        for code in (
+            "test-jabalia",
+            "test-rafah",
+        )
+        if code not in available_codes
+    )
+
+    assert result.validation.has_evidence == bool(
+        available_codes
+    )
+
+    assert client.call_tool.call_count == 4
+
+    if expected_status == "partial":
+        assert partial_notice in result.answer
+
+def test_multiple_area_comparison_requires_clarification(
+    setup,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[
+                resolve_call("Jabalia"),
+                resolve_call("Rafah"),
+            ]
+        ),
+        model_response(
+            text="Please clarify the intended Rafah area."
+        ),
+    ]
+
+    client.call_tool.side_effect = [
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "test-jabalia",
+                },
+            ],
+        },
+        {
+            "status": "ambiguous",
+            "matches": [],
+        },
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "Compare debris quantities "
+            "in Jabalia and Rafah."
+        )
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.requires_clarification
+    assert not result.validation.has_evidence
+    assert result.analyses == ()
+
+    assert client.call_tool.call_count == 2
+
+    assert (
+        "Not all requested analysis results"
+        not in result.answer
+    )
+
+
+@pytest.mark.parametrize(
+    "building_payload,expected_status",
+    [
+        ({"total_buildings": 120}, "complete"),
+        ({}, "partial"),
+    ],
+)
+def test_orchestrator_multiple_analysis_types(
+    setup,
+    building_payload,
+    expected_status,
+):
+    assistant, provider, client, session = setup
+
+    building_call = ToolCall(
+        name="get_building_damage",
+        arguments={
+            "group_by": "damage_class",
+        },
+    )
+    client.list_tools.return_value = [
+        *MCP_TOOLS,
+        {
+            "name": "get_building_damage",
+            "description": "Return building damage statistics.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "group_by": {
+                        "type": "string",
+                        "enum": [
+                            "damage_class",
+                            "governorate",
+                            "municipality",
+                        ],
+                    },
+                },
+            },
+        },
+    ]
+
+    provider.generate_with_tools.side_effect = [
+        model_response(
+            calls=[
+                statistics_call(),
+                building_call,
+            ]
+        ),
+        model_response(
+            text="Here are the available analysis results."
+        ),
+    ]
+
+    client.call_tool.side_effect = [
+        {"total_known_debris_tonnes": 5000},
+        building_payload,
+    ]
+
+    result = asyncio.run(
+        assistant.ask(
+            "Show debris and damaged buildings "
+            "in the Gaza Strip."
+        )
+    )
+
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+    assert len(result.analyses) == 2
+
+    assert result.analyses[0].tool_name == (
+        "get_debris_statistics"
+    )
+
+    assert result.analyses[1].tool_name == (
+        "get_building_damage"
+    )
+
+    assert result.analyses[0].status == "available"
+
+    assert result.analyses[1].status == (
+        "available" if building_payload else "unavailable"
+    )
+
+    assert result.analysis_coverage.status == expected_status
+
+    assert client.call_tool.call_count == 2

@@ -17,9 +17,7 @@ from rubbleloop.llm.spatial_routing import (
     build_historical_reuse_guidance,
 )
 
-from rubbleloop.llm.spatial_routing import (
-    build_spatial_routing_guidance,
-)
+
 from rubbleloop.llm.grounding import (
     apply_grounding_fallback,
     has_unavailable_analysis,
@@ -50,6 +48,16 @@ from rubbleloop.llm.result_reduction import reduce_tool_result
 from rubbleloop.llm.tool_registry import (
     build_tool_registry,
     get_tool_definitions,
+)
+from rubbleloop.llm.multiple_analysis import (
+    AnalysisArea,
+    AnalysisResult,
+    AnalysisCoverage,
+    apply_partial_analysis_notice,
+    build_analysis_requirements,
+    collect_analysis_results,
+    evaluate_analysis_coverage,
+    scope_analysis_requirements,
 )
 from rubbleloop.llm.priority_guard import enforce_priority_scope
 from rubbleloop.llm.tool_validation import (
@@ -224,6 +232,40 @@ Geographic conversation context rules:
 
 53. Apply these geographic context rules to both Arabic
     and English questions.
+
+Multiple-analysis rules:
+
+54. When a question requests multiple spatial analyses,
+    identify each requested analysis independently.
+
+55. Execute the relevant MCP tools for each supported
+    analysis and geographic area.
+
+56. Preserve the geographic scope, parameters, units,
+    and limitations of each individual analysis.
+
+57. A successful result for one analysis does not
+    establish evidence for another requested analysis.
+
+58. When some analyses succeed and others fail or
+    are unavailable, report only supported results
+    and explicitly identify the missing analyses.
+
+59. Never substitute statistics from another geographic
+    area or unrelated analysis to fill missing results.
+
+60. Do not interpret failed, unavailable, or missing
+    analysis results as zero.
+
+61. When comparing multiple geographic areas, ensure
+    that the results use compatible units, parameters,
+    and analytical methodologies.
+
+62. Do not present a partial comparison as a complete
+    comparison.
+
+63. Geographic clarification requirements take
+    precedence over presenting analytical conclusions.
 """
 
 
@@ -239,6 +281,8 @@ class AssistantResult:
     tool_results: tuple[ToolResult, ...]
     rounds: int
     validation: ResponseValidation | None = None
+    analyses: tuple[AnalysisResult, ...] = ()
+    analysis_coverage: AnalysisCoverage | None = None
 
 class OrchestrationError(RuntimeError):
     """Raised when assistant orchestration cannot complete."""
@@ -287,35 +331,37 @@ class RubbleLoopOrchestrator:
 
         question = question.strip()
 
-
-        routing_guidance = build_spatial_routing_guidance(
-    question
-)
-
-        contextual_guidance = build_contextual_routing_guidance(
-    question,
-    context,
-)
-
-        historical_guidance = build_historical_reuse_guidance(
-    question,
-    context,
-)
-
-        system_instruction = (
-    SYSTEM_INSTRUCTION
-    + routing_guidance
-    + contextual_guidance
-    + historical_guidance
-)
-
-
         if context is not None and not isinstance(
             context, ConversationContext
         ):
             raise TypeError(
                 "context must be a ConversationContext."
             )
+
+        routing_guidance = build_spatial_routing_guidance(
+            question
+        )
+
+        contextual_guidance = build_contextual_routing_guidance(
+            question,
+            context,
+        )
+
+        historical_guidance = build_historical_reuse_guidance(
+            question,
+            context,
+        )
+
+        analysis_requirements = build_analysis_requirements(
+            question
+        )
+
+        system_instruction = (
+            SYSTEM_INSTRUCTION
+            + routing_guidance
+            + contextual_guidance
+            + historical_guidance
+        )
 
         contents = self._build_conversation_contents(
             question,
@@ -369,6 +415,35 @@ class RubbleLoopOrchestrator:
 
                 if not response.requires_tool_execution:
                     current_results = tuple(execution_results)
+                    analyses = collect_analysis_results(
+                        tuple(executed_calls),
+                        current_results,
+                    )
+
+                    resolved_context = update_geographic_context(
+                        previous=GeographicContext(),
+                        tool_results=current_results,
+                    )
+
+                    required_areas = tuple(
+                        AnalysisArea(
+                            area_type=area.area_type,
+                            area_code=area.area_code,
+                        )
+                        for area in resolved_context.areas
+                    )
+
+                    scoped_requirements = (
+                        scope_analysis_requirements(
+                            analysis_requirements,
+                            required_areas,
+                        )
+                    )
+
+                    analysis_coverage = evaluate_analysis_coverage(
+                        analyses,
+                        scoped_requirements,
+                    )
 
                     grounded_answer = apply_grounding_fallback(
                         question=question,
@@ -414,7 +489,28 @@ class RubbleLoopOrchestrator:
                                 "was not obtained.",
                             ),
                         )
+                    if (
+                        validation.is_valid
+                        and validation.has_evidence
+                        and not validation.requires_clarification
+                        and analysis_coverage.status == "partial"
+                    ):
+                        grounded_answer = (
+                            apply_partial_analysis_notice(
+                                question=question,
+                                answer=grounded_answer,
+                                coverage=analysis_coverage,
+                            )
+                        )
 
+                        validation = replace(
+                            validation,
+                            warnings=(
+                                *validation.warnings,
+                                "Only partial analysis coverage "
+                                "was obtained.",
+                            ),
+                        )
                     if not validation.is_valid:
                         raise OrchestrationError(
                             "Assistant response validation failed."
@@ -429,6 +525,8 @@ class RubbleLoopOrchestrator:
                         tool_results=current_results,
                         rounds=round_number,
                         validation=validation,
+                        analyses=analyses,
+                        analysis_coverage=analysis_coverage,
                     )
 
                     if context is not None:

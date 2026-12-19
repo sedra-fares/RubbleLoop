@@ -1300,3 +1300,237 @@ They remain unchanged and should be executed by GitHub CI.
 Implementation, bilingual routing coverage, documentation,
 and local repository-wide regression testing completed.
 Pull request review, CI validation, and merge are pending.
+
+## LLM-008 — Multiple Analysis Results
+
+### Objective
+
+Extend the RubbleLoop assistant to support requests involving multiple spatial analyses, repeated analytical tool executions, and comparisons across multiple geographic areas.
+
+Preserve individual analysis results and their provenance while distinguishing complete, partial, unavailable, and undetermined analysis coverage.
+
+### Implementation
+
+| Module | Responsibility |
+|---|---|
+| `multiple_analysis.py` | Analysis result collection, requirement construction, geographic scoping, and coverage evaluation |
+| `orchestrator.py` | Multiple-analysis execution integration and partial-result handling |
+| `assistant_schemas.py` | Public analysis result and coverage schemas |
+| `assistant_service.py` | Extraction and validation of individual analysis metadata |
+
+No additional external dependencies or direct spatial calculations were introduced into the LLM layer.
+
+### Individual Analysis Results
+
+Each analytical tool execution is represented by an independent `AnalysisResult`.
+
+The internal result contains:
+
+- Unique analysis identifier within the current response.
+- MCP tool name.
+- Effective tool arguments.
+- Analysis availability status.
+- Original usable result payload.
+- Geographic area reference, when supported.
+
+Tool calls and results are matched by position, tool name, and call identifier.
+
+Repeated executions of the same tool remain separate analysis results.
+
+Geographic resolution, geographic relationships, area geometry, and infrastructure health checks are excluded from the analytical result collection.
+
+Original tool results remain available internally.
+
+### Analysis Availability
+
+| Status | Description |
+|---|---|
+| `available` | The analytical tool returned usable evidence according to the existing evidence validator. |
+| `unavailable` | The tool returned no usable analytical evidence. |
+| `failed` | The tool execution or validation failed. |
+
+Failed and unavailable results are not interpreted as zero-valued results.
+
+### Analysis Requirements and Coverage
+
+Analysis requirements are constructed using recognized spatial intents from the routing implementation introduced in LLM-006.
+
+Each requirement identifies relevant analytical tools and, where applicable, geographic scope and permitted spatial layers.
+
+Coverage evaluation matches available analytical results against these requirements.
+
+| Coverage status | Description |
+|---|---|
+| `complete` | All identified requirements have matching available results. |
+| `partial` | Some identified requirements have matching available results. |
+| `unavailable` | None of the identified requirements have matching available results. |
+| `undetermined` | No explicit requirements could be established. |
+
+Complete coverage refers to identified requirements rather than guaranteed completeness of every natural-language request.
+
+Specialized proximity requests are excluded from generic independent requirement construction to avoid incorrectly separating compound analytical intents.
+
+### Geographic Coverage
+
+For recognized single-analysis requests involving multiple successfully resolved geographic areas, the assistant creates a separate requirement for each distinct area.
+
+Coverage matching checks both the relevant analytical tool and geographic identifier.
+
+This prevents an available result for one resolved area from satisfying a requirement for another resolved area.
+
+Geographic coverage uses current-turn resolution results rather than automatically including previously discussed locations.
+
+Duplicate geographic references are removed during requirement construction.
+
+Requests involving multiple independent analysis types are not automatically expanded across all resolved areas because the intended association between analyses and locations may be ambiguous.
+
+### Partial Results and Grounding
+
+The orchestrator includes additional instructions for multiple-analysis requests.
+
+These instructions require the language model to:
+
+- Identify independent requested analyses.
+- Execute relevant tools for supported analyses and geographic areas.
+- Preserve geographic scope, parameters, units, and limitations.
+- Distinguish available results from failed or missing results.
+- Avoid substituting unrelated statistics.
+- Compare results using compatible analytical methodologies.
+- Avoid presenting partial comparisons as complete.
+
+When identified analysis coverage is partial and supporting evidence is available, the orchestrator appends a deterministic partial-result notice.
+
+The notice supports Arabic and English.
+
+A corresponding warning is included in response validation metadata.
+
+Existing grounding fallback behavior and geographic clarification precedence are preserved.
+
+### Public Assistant Response Extension
+
+The public `AssistantResponse` schema introduces two additional fields.
+
+| Field | Type | Description |
+|---|---|---|
+| `analyses` | List of `AssistantAnalysis` | Individual analytical result metadata |
+| `analysis_coverage` | `AssistantAnalysisCoverage` or null | Coverage of identified analysis requirements |
+
+The existing `visualization` field remains supported.
+
+### Individual Analysis Contract
+
+The `AssistantAnalysis` schema contains:
+
+| Field | Description |
+|---|---|
+| `analysis_id` | Unique analysis identifier within the response |
+| `tool_name` | MCP analytical tool name |
+| `status` | Available, unavailable, or failed |
+| `areas` | Geographic area references |
+| `metrics` | Structured numerical results and units |
+| `layers` | Spatial feature references |
+| `limitations` | Relevant analytical limitations |
+
+Metrics, layers, and limitations are extracted from validated MCP spatial metadata when available.
+
+Geographic references associated with unavailable or failed analyses identify requested scope rather than successful analytical evidence.
+
+Failed and unavailable analyses cannot contain numerical metrics or spatial feature references.
+
+Raw MCP payloads, internal tool arguments, and internal exception details are not exposed through the new public analysis fields.
+
+### Coverage Contract
+
+The `AssistantAnalysisCoverage` schema contains:
+
+- `status`
+- `covered_requirements`
+- `missing_requirements`
+
+Schema validation rejects:
+
+- Duplicate covered or missing requirements.
+- Requirements classified as both covered and missing.
+- Contradictory coverage states.
+- Duplicate analysis identifiers within a response.
+- Complete or partial coverage without supporting evidence.
+- Analysis metadata in failed assistant responses.
+- Analysis metadata when geographic clarification is required.
+
+### Backward Compatibility
+
+Existing assistant request fields, response fields, session management, and visualization behavior remain supported.
+
+Ordinary conversations without analytical execution return an empty `analyses` list and null `analysis_coverage`.
+
+Undetermined internal coverage is not exposed as public coverage metadata.
+
+The response extension is additive. Downstream consumers using strict response schemas may require corresponding contract updates.
+
+No REST endpoints or frontend components were introduced by LLM-008.
+
+### Automated Testing
+
+LLM-008 introduces 179 additional automated test cases covering:
+
+- Individual analysis result collection.
+- Tool-call and result consistency.
+- Analysis availability classification.
+- Repeated analytical tool executions.
+- Geographic reference extraction.
+- Geographic requirement construction.
+- Complete, partial, unavailable, and undetermined coverage.
+- Spatial layer restrictions.
+- Multiple-analysis orchestration.
+- Multiple resolved geographic areas.
+- Geographic clarification precedence.
+- Arabic and English partial-result notices.
+- Public response schema validation.
+- Individual analysis metadata extraction.
+- Missing and zero-valued metric preservation.
+- Backward compatibility.
+
+The automated integration tests use mocked Gemini responses and synthetic MCP results.
+
+### Regression Results
+
+| Verification | Result |
+|---|---:|
+| New LLM-008 tests | 179 |
+| Total passing LLM tests | 1371 |
+| LLM regression deselected tests | 720 |
+| Full project passing tests | 2088 |
+| Full project skipped tests | 1 |
+| Full project deselected tests | 2 |
+| Failed tests | 0 |
+
+Full project regression duration: 113.71 seconds.
+
+The two deselected tests require Windows symlink permissions unavailable in the local development environment.
+
+These tests remain unchanged and should be executed by GitHub CI.
+
+### Current Limitations
+
+- Requirement construction depends on pattern-based spatial intent detection.
+- Coverage represents identified requirements and does not guarantee complete interpretation of arbitrary natural-language requests.
+- Geographic coverage enforcement currently targets single-analysis requests involving multiple successfully resolved areas.
+- Single-area requirements are not independently scoped by the new geographic requirement expansion.
+- Complex associations between multiple analyses and multiple geographic areas are not fully enforced.
+- Locations omitted during Gemini tool selection cannot always be detected independently.
+- Contextual follow-up requirements and historical evidence reuse are not comprehensively enforced by the new coverage evaluator.
+- Generic evidence validation does not establish complete semantic validity of every analytical payload.
+- Coverage matching does not independently verify every requested parameter, analytical methodology, or numerical claim.
+- Partial-result notices do not independently remove unsupported claims from the generated answer.
+- Analysis identifiers are response-local and are not persistent identifiers across conversation turns.
+- Public analysis metadata does not expose the complete internal tool arguments.
+- Spatial metrics and feature references depend on available MCP spatial metadata.
+- Live Gemini multiple-analysis execution and frontend visualization have not been verified as part of this task.
+
+Further spatial output integration, visualization metadata, and end-to-end evaluation will be addressed through MCP-008, MCP-009, and LLM-010.
+
+### Task Status
+
+Implementation, automated testing, bilingual comparison testing, documentation, and local repository-wide regression testing completed within the documented scope.
+
+Pull request review, CI validation, and merge are pending.

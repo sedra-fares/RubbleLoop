@@ -103,6 +103,89 @@ class AssistantVisualization(AssistantSchema):
         default_factory=list
     )
 
+class AssistantAnalysis(AssistantSchema):
+    """Public representation of an individual analysis."""
+
+    analysis_id: str = Field(min_length=1)
+
+    tool_name: str = Field(min_length=1)
+
+    status: Literal[
+        "available",
+        "unavailable",
+        "failed",
+    ]
+
+    areas: list[SpatialAreaReference] = Field(
+        default_factory=list
+    )
+
+    metrics: list[SpatialMetric] = Field(
+        default_factory=list
+    )
+
+    layers: list[SpatialFeatureReference] = Field(
+        default_factory=list
+    )
+
+    limitations: list[str] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_analysis_state(self):
+        if self.status != "available":
+            if self.metrics or self.layers:
+                raise ValueError(
+                    "Unavailable or failed analyses cannot "
+                    "contain metrics or visualization layers."
+                )
+
+        return self
+
+
+class AssistantAnalysisCoverage(AssistantSchema):
+    """Preliminary coverage of recognized analysis requirements."""
+
+    status: Literal[
+        "complete",
+        "partial",
+        "unavailable",
+        "undetermined",
+    ]
+
+    covered_requirements: list[str] = Field(
+        default_factory=list
+    )
+
+    missing_requirements: list[str] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def validate_coverage_state(self):
+        covered = set(self.covered_requirements)
+        missing = set(self.missing_requirements)
+
+        if len(covered) != len(self.covered_requirements):
+            raise ValueError("Covered requirements must be unique.")
+        if len(missing) != len(self.missing_requirements):
+            raise ValueError("Missing requirements must be unique.")
+        if covered & missing:
+            raise ValueError("A requirement cannot be both covered and missing.")
+
+        expected = {
+            "complete": (True, False),
+            "partial": (True, True),
+            "unavailable": (False, True),
+            "undetermined": (False, False),
+        }
+        if (bool(covered), bool(missing)) != expected[self.status]:
+            raise ValueError("Coverage status does not match its requirements.")
+
+        return self
+
+
 class AssistantResponse(AssistantSchema):
     """Public result of an assistant request."""
 
@@ -125,6 +208,11 @@ class AssistantResponse(AssistantSchema):
     error: AssistantErrorResponse | None = None
 
     visualization: AssistantVisualization | None = None
+    analyses: list[AssistantAnalysis] = Field(
+        default_factory=list
+    )
+
+    analysis_coverage: AssistantAnalysisCoverage | None = None
 
     @model_validator(mode="after")
     def validate_response_state(self):
@@ -179,19 +267,59 @@ class AssistantResponse(AssistantSchema):
                 raise ValueError(
                     "Failed responses cannot contain an answer."
                 )
-        if self.visualization is not None:
-          if not self.success:
-           raise ValueError(
-            "Failed responses cannot contain visualization."
-        )
 
-          if (
-        self.validation is None
-        or not self.validation.has_evidence
-        or self.validation.requires_clarification
-    ):
-           raise ValueError(
-            "Visualization requires validated evidence "
-            "without unresolved clarification."
-        )
+        # Validate visualization only when it exists.
+        if self.visualization is not None:
+            if not self.success:
+                raise ValueError(
+                    "Failed responses cannot contain visualization."
+                )
+
+            if (
+                self.validation is None
+                or not self.validation.has_evidence
+                or self.validation.requires_clarification
+            ):
+                raise ValueError(
+                    "Visualization requires validated evidence "
+                    "without unresolved clarification."
+                )
+
+        # Validate multiple-analysis metadata.
+        if self.analyses or self.analysis_coverage is not None:
+            if not self.success:
+                raise ValueError(
+                    "Failed responses cannot contain "
+                    "analysis metadata."
+                )
+
+            if (
+                self.validation is None
+                or self.validation.requires_clarification
+            ):
+                raise ValueError(
+                    "Analysis metadata requires a response "
+                    "without unresolved clarification."
+                )
+
+            if any(
+                analysis.status == "available"
+                for analysis in self.analyses
+            ):
+                if not self.validation.has_evidence:
+                    raise ValueError(
+                        "Available analyses require evidence."
+                    )
+
+        analysis_ids = [analysis.analysis_id for analysis in self.analyses]
+        if len(analysis_ids) != len(set(analysis_ids)):
+            raise ValueError("Analysis identifiers must be unique.")
+
+        if (
+            self.analysis_coverage is not None
+            and self.analysis_coverage.status in ("complete", "partial")
+            and (self.validation is None or not self.validation.has_evidence)
+        ):
+            raise ValueError("Complete or partial coverage requires evidence.")
+
         return self
