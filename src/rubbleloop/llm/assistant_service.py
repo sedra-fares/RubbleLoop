@@ -9,7 +9,8 @@ from rubbleloop.llm.assistant_schemas import (
     AssistantVisualization,
 )
 from pydantic import ValidationError
-
+from rubbleloop.llm.grounding import has_unavailable_analysis
+from rubbleloop.llm.response_validation import is_usable_evidence
 from rubbleloop.mcp_server.schemas import SpatialMetadata
 from rubbleloop.llm.orchestrator import AssistantResult
 from rubbleloop.llm.config import load_llm_config
@@ -217,6 +218,8 @@ class AssistantService:
                     retryable=error.retryable,
                     session_id=session.session_id,
                 )
+
+
     @staticmethod
     def _build_visualization(
         result: AssistantResult,
@@ -230,6 +233,7 @@ class AssistantService:
             or not validation.is_valid
             or not validation.has_evidence
             or validation.requires_clarification
+            or has_unavailable_analysis(result.tool_results)
         ):
             return None
 
@@ -239,7 +243,7 @@ class AssistantService:
         limitations = []
 
         for tool_result in result.tool_results:
-            if tool_result.is_error:
+            if not is_usable_evidence(tool_result):
                 continue
 
             payload = tool_result.result
@@ -282,6 +286,8 @@ class AssistantService:
             metrics=metrics,
             limitations=limitations,
         )
+
+
     async def reset_session(
         self,
         session_id: str,

@@ -6,7 +6,9 @@ from typing import Any
 
 from rubbleloop.llm.conversation import ConversationContext
 from rubbleloop.llm.result_reduction import reduce_tool_result
-
+from rubbleloop.llm.response_validation import (
+    is_usable_evidence,
+)
 
 def build_historical_evidence(
     context: ConversationContext | None,
@@ -32,15 +34,11 @@ def build_historical_evidence(
             turn.tool_results,
             strict=True,
         ):
-            if result.is_error:
-                continue
-
             if call.name != result.name:
-                continue
+              continue
 
-            if result.name == "resolve_location":
-                if result.result.get("status") != "resolved":
-                    continue
+            if not is_usable_evidence(result):
+                continue
 
             reduced = reduce_tool_result(result)
 

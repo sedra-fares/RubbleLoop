@@ -278,7 +278,15 @@ def test_arabic_question(setup):
     ]
 
     client.call_tool.side_effect = [
-        {"status": "resolved"},
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "24552790",
+                }
+            ],
+        },
         {"debris_tonnes": 6137698},
     ]
 
@@ -287,10 +295,11 @@ def test_arabic_question(setup):
     )
 
     assert result.answer == "كمية الركام 6137698 طن."
-
-    assert result.tool_calls[0].arguments == {
-        "name": "جباليا",
-    }
+    assert result.validation.has_evidence is True
+    assert client.call_tool.await_count == 2
+    assert not any(
+        item.is_error for item in result.tool_results
+    )
 
 
 def test_unsupported_scope_removed(setup):
@@ -1433,3 +1442,113 @@ def test_multiple_geographic_areas_execution(setup):
         area.area_code
         for area in context.geographic_context.areas
     } == {"MOCK_001", "MOCK_002"}
+
+
+
+# --------------------------------------------------
+# Grounding integration — LLM-009
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question,generated_answer,expected_fallback",
+    [
+        (
+            "How much debris is there?",
+            "There are 999999 tonnes.",
+            "could not be obtained",
+        ),
+        (
+            "كم كمية الركام؟",
+            "كمية الركام 999999 طن.",
+            "تعذر الحصول",
+        ),
+    ],
+)
+def test_grounding_replaces_unsupported_answer(
+    setup,
+    question,
+    generated_answer,
+    expected_fallback,
+):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text=generated_answer),
+    ]
+
+    client.call_tool.return_value = {
+        "debris_tonnes": None,
+    }
+
+    context = ConversationContext()
+
+    result = asyncio.run(
+        assistant.ask(question, context=context)
+    )
+
+    assert "999999" not in result.answer
+    assert expected_fallback in result.answer
+    assert result.validation.is_valid
+    assert not result.validation.has_evidence
+    assert client.call_tool.await_count == 1
+
+    # The unsupported answer must not enter history.
+    assert context.latest_turn.answer == result.answer
+    assert "999999" not in context.latest_turn.answer
+
+
+def test_grounding_preserves_zero_analysis(setup):
+    assistant, provider, client, session = setup
+
+    answer = "The estimated quantity is zero tonnes."
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(text=answer),
+    ]
+
+    client.call_tool.return_value = {
+        "debris_tonnes": 0,
+    }
+
+    result = asyncio.run(
+        assistant.ask("How much debris is there?")
+    )
+
+    assert result.answer == answer
+    assert result.validation.has_evidence
+    assert client.call_tool.await_count == 1
+
+
+def test_grounding_after_successful_location_resolution(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[resolve_call("Jabalia")]),
+        model_response(calls=[debris_call()]),
+        model_response(text="Jabalia contains 999999 tonnes."),
+    ]
+
+    client.call_tool.side_effect = [
+        {
+            "status": "resolved",
+            "matches": [
+                {
+                    "area_type": "locality",
+                    "area_code": "24552790",
+                }
+            ],
+        },
+        {"debris_tonnes": None},
+    ]
+
+    result = asyncio.run(
+        assistant.ask("How much debris is in Jabalia?")
+    )
+
+    assert "999999" not in result.answer
+    assert "could not be obtained" in result.answer
+    assert client.call_tool.await_count == 2
+    assert not result.validation.has_evidence

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from rubbleloop.llm.provider import ToolResult
-
+import math
 
 @dataclass(frozen=True)
 class ResponseValidation:
@@ -14,6 +14,37 @@ class ResponseValidation:
     requires_clarification: bool
     warnings: tuple[str, ...] = ()
 
+def contains_usable_value(value: Any) -> bool:
+    """Check whether a payload contains meaningful data."""
+
+    if value is None:
+        return False
+
+    if isinstance(value, bool):
+        return True
+
+    if isinstance(value, int):
+        return True
+
+    if isinstance(value, float):
+        return math.isfinite(value)
+
+    if isinstance(value, str):
+        return bool(value.strip())
+
+    if isinstance(value, dict):
+        return any(
+            contains_usable_value(item)
+            for item in value.values()
+        )
+
+    if isinstance(value, (list, tuple)):
+        return any(
+            contains_usable_value(item)
+            for item in value
+        )
+
+    return False
 
 def is_usable_evidence(result: ToolResult) -> bool:
     """Check whether a tool result provides usable evidence."""
@@ -21,17 +52,45 @@ def is_usable_evidence(result: ToolResult) -> bool:
     if result.is_error:
         return False
 
-    if not result.result:
+    payload = result.result
+
+    if not isinstance(payload, dict) or not payload:
         return False
 
     if result.name == "health_check":
         return False
 
     if result.name == "resolve_location":
-        return result.result.get("status") == "resolved"
+        return payload.get("status") == "resolved"
 
-    return True
+    if payload.get("error"):
+        return False
 
+    if payload.get("status") in (
+        "error",
+        "failed",
+        "unavailable",
+        "not_found",
+    ):
+        return False
+
+    return contains_usable_value(payload)
+
+NON_ANALYTICAL_TOOLS = frozenset({
+    "health_check",
+    "resolve_location",
+    "get_area_geometry",
+    "get_area_relationships",
+})
+
+
+def is_analytical_evidence(result: ToolResult) -> bool:
+    """Check whether a result can support analytical claims."""
+
+    if result.name in NON_ANALYTICAL_TOOLS:
+        return False
+
+    return is_usable_evidence(result)
 
 def validate_response(
     answer: str,
@@ -75,7 +134,25 @@ def validate_response(
         for item in turn.get("tool_results", [])
     )
 
-    has_evidence = current_evidence or previous_evidence
+    if tool_results:
+      has_evidence = current_evidence
+    else:
+      has_evidence = previous_evidence
+
+    analytical_attempts = [
+    result
+    for result in tool_results
+    if result.name not in NON_ANALYTICAL_TOOLS
+]
+
+    if analytical_attempts and not any(
+     is_analytical_evidence(result)
+     for result in analytical_attempts
+):
+     has_evidence = False
+
+    if requires_clarification:
+     has_evidence = False
 
     if requires_clarification:
         warnings.append(

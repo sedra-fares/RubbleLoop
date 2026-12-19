@@ -412,3 +412,44 @@ def test_mixed_successful_and_failed_results():
         evidence[0]["tool_results"][0]["tool_name"]
         == "get_locality_priority_comparison"
     )
+
+
+@pytest.mark.parametrize(
+    "name,payload",
+    [
+        ("health_check", {"status": "ok"}),
+        ("get_debris_statistics", {}),
+        ("get_debris_statistics", {"debris_tonnes": None}),
+        ("get_debris_statistics", {"error": "Unavailable"}),
+        ("get_debris_statistics", {"status": "failed"}),
+        ("get_debris_statistics", {"results": []}),
+    ],
+)
+def test_unusable_historical_evidence_excluded(name, payload):
+    context = ConversationContext()
+
+    add_evidence_turn(
+        context,
+        name=name,
+        payload=payload,
+    )
+
+    assert build_historical_evidence(context) == []
+
+
+def test_zero_value_historical_evidence_preserved():
+    context = ConversationContext()
+
+    add_evidence_turn(
+        context,
+        payload={"debris_tonnes": 0},
+    )
+
+    evidence = build_historical_evidence(context)
+
+    assert len(evidence) == 1
+    assert (
+        evidence[0]["tool_results"][0]
+        ["result"]["debris_tonnes"]
+        == 0
+    )

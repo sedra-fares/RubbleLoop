@@ -8,6 +8,7 @@ from rubbleloop.llm.response_validation import (
     ResponseValidation,
     validate_response,
 )
+from rubbleloop.llm.grounding import apply_grounding_fallback
 from rubbleloop.llm.geographic_context import (
     GeographicContext,
     update_geographic_context,
@@ -255,6 +256,7 @@ class RubbleLoopOrchestrator:
         self.max_rounds = max_rounds
         self.max_tool_calls = max_tool_calls
 
+
     async def ask(
         self,
         question: str,
@@ -294,7 +296,7 @@ class RubbleLoopOrchestrator:
         )
 
         provenance = GeographicProvenance()
-        
+
         # Restore verified geographic identifiers from previous turns.
         if context is not None:
             provenance.register_context(
@@ -326,10 +328,15 @@ class RubbleLoopOrchestrator:
                 # provider-specific function-call metadata.
                 contents.append(raw_content)
 
-
                 if not response.requires_tool_execution:
-                    validation = validate_response(
+                    grounded_answer = apply_grounding_fallback(
+                        question=question,
                         answer=response.text,
+                        tool_results=tuple(execution_results),
+                    )
+
+                    validation = validate_response(
+                        answer=grounded_answer,
                         tool_results=tuple(execution_results),
                         historical_evidence=build_historical_evidence(
                             context
@@ -343,7 +350,7 @@ class RubbleLoopOrchestrator:
 
                     result = AssistantResult(
                         question=question,
-                        answer=response.text,
+                        answer=grounded_answer,
                         model=response.model,
                         provider=response.provider,
                         tool_calls=tuple(executed_calls),
@@ -359,7 +366,6 @@ class RubbleLoopOrchestrator:
                         )
 
                     return result
-
 
                 if round_number == self.max_rounds:
                     raise OrchestrationError(
@@ -381,15 +387,13 @@ class RubbleLoopOrchestrator:
                     call = requested_call
 
                     try:
-                        # Validate original model-generated
-                        # arguments.
+                        # Validate original model-generated arguments.
                         validate_tool_call(
                             call,
                             registry,
                         )
 
-                        # Remove unsupported geographic
-                        # assumptions.
+                        # Remove unsupported geographic assumptions.
                         call = enforce_resolution_scope(
                             question,
                             call,
