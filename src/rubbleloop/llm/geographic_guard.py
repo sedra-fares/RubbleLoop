@@ -97,3 +97,11 @@ def requires_geographic_clarification(
         return True
 
     return result.result.get("status") != "resolved"
+
+
+def explicitly_strip_wide(question: str) -> bool:
+    """Recognize explicit Gaza Strip scope in English or Arabic."""
+    return bool(re.search(
+        r"\b(?:Gaza-wide|across (?:the )?Gaza(?! (?:City|Governorate))|"
+        r"in (?:the )?Gaza Strip)\b|(?:في|على مستوى) قطاع غزة", question, re.I
+    ))
