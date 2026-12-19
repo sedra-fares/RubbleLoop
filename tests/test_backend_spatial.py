@@ -455,6 +455,79 @@ def test_serializer_rejects_missing_identifier_field():
             id_fields=("missing_id",),
         )
 
+
+@pytest.mark.parametrize(
+    ("layer_name", "geometry", "expected_type"),
+    [
+        (
+            "critical_facility_points_gaza",
+            Point(34.4, 31.5),
+            "Point",
+        ),
+        (
+            "critical_facility_polygons_gaza",
+            box(34.4, 31.5, 34.5, 31.6),
+            "Polygon",
+        ),
+    ],
+)
+def test_critical_facility_geojson_features(
+    monkeypatch,
+    layer_name,
+    geometry,
+    expected_type,
+):
+    gdf = gpd.GeoDataFrame(
+        {
+            "source_layer": ["gis_osm_pois_free"],
+            "source_fid": [7295],
+            "osm_id": ["503992975"],
+            "name": ["Test facility"],
+        },
+        geometry=[geometry],
+        crs="EPSG:4326",
+    )
+
+    metadata = {
+        "crs": "EPSG:4326",
+        "geometry_type": expected_type,
+        "feature_count": 1,
+        "fields": ["source_layer", "source_fid", "osm_id", "name"],
+        "field_types": {},
+        "field_subtypes": {},
+        "fid_column": "fid",
+        "geometry_column": "geom",
+        "source_identifier_fields": ["source_layer", "source_fid"],
+        "extent": gdf.total_bounds.tolist(),
+    }
+
+    monkeypatch.setattr(
+        main,
+        "list_available_layers",
+        lambda root: {layer_name: True},
+    )
+    monkeypatch.setattr(
+        main,
+        "get_vector_info",
+        lambda root, name: metadata,
+    )
+    monkeypatch.setattr(
+        main,
+        "load_vector_layer",
+        lambda root, name, *, bbox=None: gdf.copy(),
+    )
+
+    response = client.get(f"/layers/{layer_name}/features")
+
+    assert response.status_code == 200
+
+    feature = response.json()["features"][0]
+
+    assert feature["geometry"]["type"] == expected_type
+    assert feature["id"] == '["gis_osm_pois_free",7295]'
+    assert feature["properties"]["osm_id"] == "503992975"
+    assert feature["properties"]["name"] == "Test facility"
+
 def test_feature_pagination(spatial_data):
     first = client.get(FEATURES_URL, params={"limit": 2}).json()
     second = client.get(FEATURES_URL, params={"limit": 2, "offset": 2}).json()

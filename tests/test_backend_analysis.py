@@ -243,6 +243,80 @@ def test_openapi_analysis_routes():
         assert "get" in paths[f"/analysis/{path}"]
 
 
+
+def test_population_near_debris_geojson_endpoint(monkeypatch):
+    exposure = gpd.GeoDataFrame(
+        {
+            "layer": ["unep_debris_gaza"],
+            "distance_m": [100.0],
+            "debris_cells": [12],
+            "buffered_area_km2": [2.5],
+            "estimated_population": [850.0],
+            "valid_pixel_count": [20],
+            "zero_population_pixel_count": [2],
+            "nodata_pixel_count": [1],
+            "all_touched_estimated_population": [920.0],
+            "all_touched_valid_pixel_count": [24],
+        },
+        geometry=[
+            Polygon([
+                (500000, 3500000),
+                (501000, 3500000),
+                (501000, 3501000),
+                (500000, 3501000),
+                (500000, 3500000),
+            ])
+        ],
+        crs="EPSG:32636",
+    )
+
+    calls = []
+
+    def fake_analysis(root, distance_m):
+        calls.append((root, distance_m))
+        return exposure.copy()
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_population_near_debris",
+        fake_analysis,
+    )
+
+    response = client.get(
+        "/analysis/population-near-debris/geojson"
+    )
+
+    assert response.status_code == 200
+    assert calls == [(analysis.PROJECT_ROOT, 100.0)]
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "population_near_debris_exposure"
+    assert result["feature_count"] == 1
+
+    feature = result["features"][0]
+
+    assert feature["id"] == '["unep_debris_gaza",100.0]'
+    assert feature["geometry"]["type"] == "Polygon"
+    assert feature["properties"]["distance_m"] == 100.0
+    assert feature["properties"]["debris_cells"] == 12
+    assert feature["properties"]["estimated_population"] == 850.0
+    assert feature["properties"]["all_touched_estimated_population"] == 920.0
+
+
+@pytest.mark.parametrize(
+    "distance",
+    ["0", "-10", "nan", "inf"],
+)
+def test_invalid_population_near_debris_distance(distance):
+    response = client.get(
+        f"/analysis/population-near-debris/geojson?distance_m={distance}"
+    )
+
+    assert response.status_code == 422
+
+
 def test_priority_geojson_endpoint(monkeypatch):
     priority_result = {
         "priority_by_residential_area": [
