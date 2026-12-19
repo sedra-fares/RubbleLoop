@@ -1,6 +1,6 @@
 # Phase 5 — workspace API contract (BE-006)
 
-Status: proposed backend contract for INT-001 team review. This supplements
+Status: implemented in the merged Phase 5 backend at b3411e2b. This supplements
 [shared_contracts.md](shared_contracts.md); it does not supersede the MCP or LLM
 models. No mock value is a real Gaza statistic.
 
@@ -10,16 +10,16 @@ models. No mock value is a real Gaza statistic.
 code, session and validation rule. In the current main snapshot, the existing
 LLM response already carries:
 
-- `visualization`: null or `{areas, layers, metrics, limitations}`.
+- `visualization`: null or `{areas, layers, metrics, limitations, map_profiles}`.
 - `analyses`: a list of individual analysis objects (analysis_id, tool_name,
-  status, areas, metrics, layers, limitations).
+  status, areas, metrics, layers, limitations, map_profiles).
 - `analysis_coverage`: completeness/partial/unavailable information, when known.
 
 An area is `{area_type, area_code, name}`. A layer reference is
 `{layer_name, id_field, feature_ids: [string, ...]}`, with optional analysis fields `eps`, `min_samples` and `distance_m`.
 A metric is `{label, value, unit}`; unknown numbers are null.
 
-A new optional `workspace` object provides **delivery instructions only**:
+An optional `workspace` object provides **delivery instructions only**:
 `{schema_version: "1.0", groups: [...]}`. Each group has `analysis_id` (null
 for the aggregate visualization, otherwise the matching analyses entry),
 `areas` and `layers` lists of delivery instructions, and `map_action`
@@ -62,11 +62,9 @@ unknown layers, invalid reference fields, and missing datasets are distinct
 errors. A source FID is tied to the current processed GeoPackage.
 Area boundaries use existing exact area codes, not name guessing.
 
-For references from the current MCP schemas, parameter-free raw feature
-delivery can be supported immediately. Derived layers with parameters
-(e.g. DBSCAN cluster IDs and road proximity buffers) require explicitly
-preserved analysis parameters or a stable result handle before automatic
-delivery. Do not invent that context or return unrelated geometries.
+MCP-008 preserves the original DBSCAN `eps` and `min_samples` and population buffer `distance_m` on supported derived references. Preserve them for every page. A reference missing required parameters is unsupported. Some derived selectors are backend-only and no dataset snapshot handle exists. See the [backend matrix](backend_api.md#exact-geometry-selection).
+
+`map_profiles` are optional display hints. For `returned_features`, match `layer_index` to the same group's layer reference index, not the position in the profiles list. An area profile covers each referenced area. Hints may specify geometry types, CRS, attributes and units. Do not include them in feature requests. See [MCP-009](mcp_tools_documentation.md#contract).
 
 ## Overview and sources
 
@@ -85,13 +83,6 @@ Geometry retrieval is separate and bounded per request. The frontend must
 check missing IDs, pagination, and error responses before claiming it has
 shown the entire analysis. No arbitrary paths or URLs from assistant text.
 
-## Team confirmation needed
+## Integration responsibilities
 
-Sidra: consume the existing structured layer references, workspace delivery
-instructions and overview endpoint; align the old synthetic fixtures.
-Aya: confirm derived-layer ID fields, scope and parameter/result handles;
-supply correctly attributed spatial outputs.
-Lana: preserve structured metadata from actual MCP execution, including
-per-analysis scope and exact parameters/IDs for derived results.
-Existing `tests/fixtures/geoai_responses.json` is illustrative and currently
-uses layer strings; do not treat it as a validated production AssistantResponse.
+Sidra consumes available groups, profiles, references, sources and overview sections. Lana owns MCP and LLM behavior, Omar owns API delivery, and Aya owns spatial output validation. Final system integration remains a shared responsibility. The synthetic examples in `tests/fixtures/geoai_responses.json` and `tests/fixtures/backend_workspace_responses.json` contain fictional values and are validated against the production response models.

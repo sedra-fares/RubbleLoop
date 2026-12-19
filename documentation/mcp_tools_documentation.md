@@ -1,6 +1,8 @@
 
 # RubbleLoop MCP Tools Documentation
 
+> Historical task sections describe their original implementation milestones. For the current merged contracts and outstanding integration work, see the [frontend integration handover](geoai_frontend_handover.md) and the later MCP-008, MCP-009 and LLM-010 sections.
+
 ## 1. Overview
 
 The RubbleLoop MCP server exposes existing spatial
@@ -354,7 +356,7 @@ The LLM should:
 - Avoid interpreting missing quantities as zero.
 - Avoid unsupported safety recommendations.
 
-## 8. Current Scope
+## 8. Original task scope (historical)
 
 This implementation provides nine spatial analysis
 tools and one server health-check tool.
@@ -883,9 +885,9 @@ The existing priority scoring weights and criterion calculations remain unchange
 
 Two symbolic-link security tests were deselected because of local Windows permission restrictions.
 
-### Remaining Integration Work
+### Integration work at the MCP-005 milestone (historical)
 
-The MCP implementation is complete for the current project scope.
+The MCP implementation was complete for the current project scope.
 
 The following capabilities remain pending:
 

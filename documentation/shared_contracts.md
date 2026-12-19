@@ -1,102 +1,13 @@
-# RubbleLoop — Shared GeoAI Contracts
+# RubbleLoop shared GeoAI contracts
 
-**Task:** INT-001 — Shared Contracts and Mock Fixtures  
-**Status:** Proposed — pending team review
+The Phase 5 assistant and workspace delivery contracts are implemented on main. The production Pydantic models and endpoint behavior are authoritative. See [workspace API contract](workspace_api_contract.md), [backend API](backend_api.md#phase-5-ai-spatial-workspace-api-be-006be-014), [MCP visualization metadata](mcp_tools_documentation.md#contract), and [frontend integration handover](geoai_frontend_handover.md).
 
-## 1. Purpose
+A successful `POST /assistant/ask` response includes validation and may include `visualization`, individual `analyses`, `analysis_coverage`, and `workspace`. A visualization or available analysis contains `areas`, structured `layers`, `metrics`, `limitations` and optional `map_profiles`. There are no `charts` or `map_action` fields in the visualization model. Map action is part of a workspace delivery group. The frontend may build a chart from compatible, supported metrics.
 
-Define the communication contracts required for the new RubbleLoop GeoAI workspace, where the AI assistant, interactive map, spatial layers and analysis results work together.
+A geographic reference contains an area type, area code and optional name. A feature reference contains `layer_name`, `id_field`, `feature_ids` and optional `eps`, `min_samples` or `distance_m`. Use the exact parameters from the analysis for parameter-dependent selectors. Native processed GeoPackage debris FIDs are exposed by `fid`, `source_fid` or `source_id` on registered raw selectors. Cluster IDs depend on parameters and source data. Consult the backend matrix for valid selectors, rather than assuming identifiers are interchangeable.
 
-The existing spatial analysis, MCP, LLM and backend implementations will be reused.
+`map_profiles` are presentation hints. For a layer profile, `layer_index` identifies an entry in the same group's `layers`. Area profiles apply to referenced areas. Delivery instructions use their own `reference_index` to select an area or layer. Send the referenced data fields, never the profile, to `/workspace/features`. Paginate results and inspect missing IDs. Geographic extents are WGS84 longitude and latitude. A returned page's bounds describe that page alone.
 
-## 2. Existing Contracts
+A missing metric is null or absent, never an implied zero. Preserve a real zero and its unit. Geometry may be unavailable even when text and metrics are valid. Analysis coverage describes recognized requirements and can be partial, unavailable or undetermined. Clarification and failed answers must not be given invented visualizations. Unsupported feature-level relationships remain unsupported.
 
-The following existing components remain the foundation of the system:
-
-- Spatial analysis outputs for calculations and statistics.
-- MCP schemas for structured tool results.
-- AssistantResponse for conversational responses.
-- Backend APIs for geographic data, GeoJSON and analysis results.
-- Frontend API client for backend communication.
-
-## 3. Proposed Assistant Response Extension
-
-Extend the existing assistant response with an optional `visualization` object.
-
-| Field | Purpose |
-|---|---|
-| areas | Selected geographic areas |
-| layers | Spatial layers to display |
-| metrics | Numerical analysis results and units |
-| charts | Structured chart data |
-| map_action | Map navigation and highlighting |
-| limitations | Data and analysis limitations |
-
-Visualization information must be derived from validated tool results and existing spatial data, not generated independently by the LLM.
-
-Ordinary conversational responses do not require visualization.
-
-## 4. Shared Conventions
-
-- Map geometries use EPSG:4326.
-- GeoJSON coordinates follow longitude-latitude order.
-- Debris quantities use metric tonnes.
-- Distances use metres.
-- Priority scores range from 0 to 100.
-- Missing values are represented as null, not zero.
-- Existing geographic and spatial identifiers are preserved.
-
-## 5. Feature Identifiers
-
-| Feature | Identifier |
-|---|---|
-| Governorate | governorate_code |
-| Locality | locality_code |
-| Neighborhood | neighborhood_code |
-| Residential area | osm_id |
-| UNOSAT damage feature | OBJECTID |
-| Source spatial feature | source_fid |
-| Debris cluster | cluster_id |
-
-Cluster identifiers depend on analysis parameters and are not permanent geographic identifiers.
-
-The debris-cell identifier mapping between analysis results and GeoJSON requires confirmation.
-
-## 6. Error Handling
-
-The frontend must support:
-
-- Successful responses with or without visualization.
-- Questions requiring clarification.
-- Empty analysis results.
-- Missing or unavailable datasets.
-- Truncated feature results.
-- API and assistant errors.
-
-Existing HTTP status codes and assistant error contracts remain unchanged.
-
-## 7. Mock Fixtures
-
-Synthetic JSON responses will support independent frontend development.
-
-The fixtures will cover debris analysis, hotspots, reconstruction priority, geographic comparisons, ordinary conversation, clarification, empty results and errors.
-
-Mock values must not be presented as real analysis results.
-
-## 8. Integration Responsibilities
-
-- Spatial Analysis: provide reliable calculations and feature identifiers.
-- MCP and LLM: expose validated results and conversational explanations.
-- Backend API: provide structured responses and spatial data.
-- Frontend: render conversations, maps, layers, metrics and charts.
-
-## 9. Pending Decisions
-
-- Confirm the visualization response structure with the team.
-- Confirm feature identifier mappings.
-- Decide when to return geometry directly and when to retrieve it through existing APIs.
-- Confirm which analysis scenarios are supported by the live system.
-
-## 10. Scope
-
-INT-001 defines shared contracts and mock fixtures. Implementation of live visualization integration and frontend redesign belongs to subsequent tasks.
+The two JSON fixture collections under `tests/fixtures` are synthetic examples and do not describe real Gaza values. `tests/test_integration_handover_fixtures.py` validates the GeoAI scenarios against the production assistant model and delivery builder. See [the handover](geoai_frontend_handover.md) for ownership, setup and acceptance checks.
