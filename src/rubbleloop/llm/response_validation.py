@@ -46,6 +46,27 @@ def contains_usable_value(value: Any) -> bool:
 
     return False
 
+# Provenance, selectors and display hints cannot establish a measurement.
+_DESCRIPTORS = frozenset({
+    "metadata", "map_profiles", "truncated", "offset", "limit", "next_offset",
+    "spatial_metadata", "source", "unit", "units", "limitations", "status",
+    "area_code", "locality_code", "neighborhood_code", "governorate_code",
+    "area_type", "layer", "layer_name", "crs", "method", "algorithm",
+    "year", "data_type", "name_en", "name_ar", "name", "osm_id",
+    "eps", "min_samples", "distance_m", "weights", "score_scale",
+})
+
+
+def _has_observation(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_has_observation(v) for k, v in value.items() if k not in _DESCRIPTORS)
+    if isinstance(value, (list, tuple)):
+        return any(_has_observation(v) for v in value)
+    # Analytical wrappers return measurements or counts, including zero.
+    # Descriptive strings alone cannot support a numerical answer.
+    return not isinstance(value, str) and contains_usable_value(value)
+
+
 def is_usable_evidence(result: ToolResult) -> bool:
     """Check whether a tool result provides usable evidence."""
 
@@ -74,7 +95,11 @@ def is_usable_evidence(result: ToolResult) -> bool:
     ):
         return False
 
-    return contains_usable_value(payload)
+    if result.name in NON_ANALYTICAL_TOOLS:
+        return contains_usable_value(payload)
+    if "results" in payload and not isinstance(payload["results"], list):
+        return False
+    return _has_observation(payload)
 
 NON_ANALYTICAL_TOOLS = frozenset({
     "health_check",
