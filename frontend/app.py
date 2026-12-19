@@ -1,290 +1,43 @@
-"""Main Streamlit application for RubbleLoop."""
+"""RubbleLoop Streamlit entry point."""
 
 import streamlit as st
 
 from frontend.api_client import APIClient, APIError
-from frontend.map_view import show_interactive_map
-from frontend.statistics_view import show_statistics
-from frontend.hotspots_view import show_hotspots
-from frontend.priority_view import show_priority
-from frontend.assistant_view import show_assistant
+from frontend.navigation import render_navigation
+from frontend.overview_view import show_overview
+from frontend.theme import ASSETS_DIR, apply_theme
 
+LAYER_LABELS = {
+    "gaza_boundary": "Gaza boundary",
+    "osm_roads_gaza": "Road network",
+    "osm_buildings_gaza": "Buildings",
+    "unosat_buildings_gaza": "Building damage",
+    "unosat_roads_gaza": "Road damage",
+    "unep_debris_gaza": "Debris estimates",
+    "residential_areas_gaza": "Residential areas",
+    "critical_facility_points_gaza": "Critical facility points",
+    "critical_facility_polygons_gaza": "Critical facility polygons",
+}
 
 st.set_page_config(
     page_title="RubbleLoop",
-    page_icon="🌍",
+    page_icon=str(ASSETS_DIR / "logo.svg"),
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-
-LAYER_LABELS = {
-    "gaza_boundary": "Gaza Boundary",
-    "osm_roads_gaza": "Road Network",
-    "osm_buildings_gaza": "Buildings",
-    "unosat_buildings_gaza": "Building Damage",
-    "unosat_roads_gaza": "Road Damage",
-    "unep_debris_gaza": "Debris Estimates",
-    "residential_areas_gaza": "Residential Areas",
-    "critical_facility_points_gaza": "Critical Facility Points",
-    "critical_facility_polygons_gaza": "Critical Facility Polygons",
-}
-
-
+apply_theme()
+page = render_navigation()
 client = APIClient()
-
-st.sidebar.title("RubbleLoop")
-
-st.sidebar.caption(
-    "Spatial Decision Support System"
-)
-
-page = st.sidebar.radio(
-    "Navigation",
-    [
-        "Overview",
-        "Interactive Map",
-        "Spatial Statistics",
-        "Debris Hotspots",
-        "Priority Analysis",
-        "AI Assistant",
-    ],
-)
-
-st.sidebar.divider()
-
-st.sidebar.caption("Backend API")
-st.sidebar.code(client.base_url, language=None)
-
 try:
     health = client.health()
-
-    connected = (
-        isinstance(health, dict)
-        and health.get("status") == "ok"
-    )
-
-    if connected:
-        st.sidebar.success("Backend connected")
-    else:
-        st.sidebar.warning("Unexpected health response")
-
+    connected = isinstance(health, dict) and health.get("status") == "ok"
 except APIError:
     connected = False
-    st.sidebar.error("Backend unavailable")
 
-st.sidebar.button("Refresh connection")
+if page == "overview":
+    show_overview(client, connected, LAYER_LABELS)
+else:
+    from frontend.workspace_view import show_workspace
 
-st.sidebar.divider()
-
-st.sidebar.caption(
-    "University spatial analysis project"
-)
-
-
-def show_overview():
-    """Display project information and dataset availability."""
-
-    st.title("RubbleLoop")
-
-    st.subheader(
-        "Spatial Decision Support for Gaza Reconstruction"
-    )
-
-    st.write(
-        "Explore spatial data, debris estimates, building "
-        "damage, population exposure, and reconstruction "
-        "priority through an integrated decision support "
-        "system."
-    )
-
-    st.divider()
-
-    st.header("System Overview")
-
-    if not connected:
-        st.error(
-            "The backend is unavailable. Start the FastAPI "
-            "server and refresh the connection."
-        )
-
-        st.code(
-            "python -m uvicorn "
-            "rubbleloop.backend.main:app --reload",
-            language="bash",
-        )
-
-        return
-
-    try:
-        info = client.info()
-        layers = client.layers()
-
-    except APIError as error:
-        st.error(str(error))
-        return
-
-    if (
-        not isinstance(info, dict)
-        or not isinstance(layers, dict)
-        or not all(
-            isinstance(value, bool)
-            for value in layers.values()
-        )
-    ):
-        st.error("Unexpected API response format.")
-        return
-
-    available = sum(layers.values())
-    unavailable = len(layers) - available
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric("API Status", "Online")
-
-    col2.metric(
-        "Configured Layers",
-        len(layers),
-    )
-
-    col3.metric(
-        "Available Layers",
-        available,
-    )
-
-    col4.metric(
-        "Unavailable Layers",
-        unavailable,
-    )
-
-    st.caption(
-        f"Backend version: {info.get('version', 'Unknown')}"
-    )
-
-    st.divider()
-
-    st.header("Spatial Data Availability")
-
-    rows = []
-
-    for layer_name, is_available in layers.items():
-        rows.append(
-            {
-                "Dataset": LAYER_LABELS.get(
-                    layer_name,
-                    layer_name,
-                ),
-                "Layer ID": layer_name,
-                "Status": (
-                    "Available"
-                    if is_available
-                    else "Unavailable"
-                ),
-            }
-        )
-
-    if rows:
-        st.dataframe(
-            rows,
-            hide_index=True,
-            width="stretch",
-        )
-    else:
-        st.info("No vector layers are configured.")
-
-    if unavailable:
-        st.warning(
-            "Some approved vector layers are unavailable. "
-            "Check the local processed datasets."
-        )
-
-    st.divider()
-
-    st.header("Application Modules")
-
-    left, right = st.columns(2)
-
-    with left:
-        st.markdown("### Interactive Map")
-
-        st.write(
-            "Explore geographic areas and spatial datasets "
-            "using interactive map layers."
-        )
-
-        st.markdown("### Spatial Statistics")
-
-        st.write(
-            "Review debris distribution, building damage, "
-            "and population exposure statistics."
-        )
-
-        st.markdown("### Debris Hotspots")
-
-        st.write(
-            "Explore debris clusters generated by "
-            "the existing DBSCAN spatial analysis."
-        )
-
-    with right:
-        st.markdown("### Priority Analysis")
-
-        st.write(
-            "Review multi-criteria reconstruction "
-            "priority scores and rankings."
-        )
-
-        st.markdown("### AI Assistant")
-
-        st.write(
-            "Ask natural-language questions about "
-            "the available spatial data and analyses."
-        )
-
-    st.caption(
-        "This system supports exploratory analysis and "
-        "reconstruction planning. It does not certify "
-        "operational safety or provide verified current "
-        "population counts."
-    )
-
-
-if page == "Overview":
-    show_overview()
-
-elif page == "Interactive Map":
-    show_interactive_map(
-        client,
-        connected,
-        LAYER_LABELS,
-    )
-
-elif page == "Spatial Statistics":
-    if connected:
-        show_statistics(client)
-    else:
-        st.error(
-            "The backend is unavailable. "
-            "Start the FastAPI server and refresh the connection."
-        )
-
-elif page == "Debris Hotspots":
-    if connected:
-        show_hotspots(client)
-    else:
-        st.error(
-            "The backend is unavailable. "
-            "Start the FastAPI server and refresh the connection."
-        )
-
-elif page == "Priority Analysis":
-    if connected:
-        show_priority(client)
-    else:
-        st.error(
-            "The backend is unavailable. "
-            "Start the FastAPI server and refresh the connection."
-        )
-
-elif page == "AI Assistant":
-    show_assistant(client, connected)
+    show_workspace(client, connected, LAYER_LABELS)

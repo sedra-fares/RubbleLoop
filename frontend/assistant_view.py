@@ -1,6 +1,9 @@
 """Streamlit chat interface for the existing RubbleLoop assistant API."""
 
 from urllib.parse import quote
+from unicodedata import bidirectional
+
+from frontend.response_view import coverage_note
 
 import streamlit as st
 
@@ -147,10 +150,19 @@ def assistant_ready(client):
     return payload["ready"]
 
 
-def render_turn(turn):
+def text_direction(value):
+    for letter in value:
+        direction = bidirectional(letter)
+        if direction in ("R", "AL", "L"):
+            return "ltr" if direction == "L" else "rtl"
+    return "ltr"
+
+
+def render_turn(turn, *, mapped=False, avatar=None, index=0):
     with st.chat_message("user"):
-        st.text(turn["question"])
-    with st.chat_message("assistant"):
+        with st.container(key=f"rl_{text_direction(turn['question'])}_question_{index}"):
+            st.text(turn["question"])
+    with st.chat_message("assistant", avatar=avatar):
         if turn["problem"]:
             st.error(turn["problem"])
             return
@@ -163,7 +175,14 @@ def render_turn(turn):
                 st.caption("You can submit the question again manually when ready.")
             return
 
-        st.markdown(reply["answer"], unsafe_allow_html=False)
+        with st.container(key=f"rl_{text_direction(reply['answer'])}_reply_{index}"):
+            st.markdown(reply["answer"], unsafe_allow_html=False)
+        note = coverage_note(reply)
+        if note:
+            st.caption(note)
+        if mapped:
+            label = "Area on map" if mapped == "area" else "Results on map"
+            st.html(f'<span class="rl-map-badge">✓ {label}</span>')
         validation = reply["validation"]
         if validation["requires_clarification"]:
             st.info("The assistant requests clarification before continuing.")

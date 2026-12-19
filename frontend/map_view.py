@@ -5,6 +5,8 @@ from math import isfinite
 
 import folium
 import streamlit as st
+
+from frontend.workspace_state import remember
 from streamlit_folium import st_folium
 
 from frontend.api_client import APIClient, APIError
@@ -270,7 +272,7 @@ def prepare_features(layer_name, collection):
     }
 
 
-def add_spatial_layer(map_object, layer_name, label, collection):
+def add_spatial_layer(map_object, layer_name, label, collection, *, palette=None, inspect=False):
     """Render a prepared GeoJSON layer on the interactive map."""
 
     prepared = prepare_features(layer_name, collection)
@@ -278,7 +280,19 @@ def add_spatial_layer(map_object, layer_name, label, collection):
     if not prepared["features"]:
         return False
 
+    if inspect:
+        displayed = (item for item in collection["features"] if item.get("geometry"))
+        for feature, source in zip(prepared["features"], displayed):
+            values = {"Source ID": source.get("id"), **(source.get("properties") or {})}
+            feature["properties"]["attributes"] = "<br>".join(
+                f"<b>{escape(str(key))}</b> {escape(str(value))}"
+                for key, value in values.items() if value is not None
+            )
     group = folium.FeatureGroup(name=label)
+    if palette:
+        for feature in prepared["features"]:
+            properties = feature["properties"]
+            properties["color"] = palette.get(properties["color"], properties["color"])
 
     folium.GeoJson(
         prepared,
@@ -294,6 +308,8 @@ def add_spatial_layer(map_object, layer_name, label, collection):
             "weight": 2,
             "fillOpacity": 0.60,
         },
+        highlight_function=lambda _: {"weight": 3, "color": "#193e2e"},
+        popup=folium.GeoJsonPopup(fields=["attributes"], labels=False) if inspect else None,
         tooltip=folium.GeoJsonTooltip(
             fields=["description"],
             aliases=[""],
@@ -303,7 +319,7 @@ def add_spatial_layer(map_object, layer_name, label, collection):
 
     group.add_to(map_object)
 
-    return True
+    return group if inspect else True
 
 
 def area_label(row):
@@ -324,7 +340,7 @@ def area_label(row):
     return name_en or name_ar or str(code)
 
 
-def select_geographic_area(base_url):
+def select_geographic_area(base_url, *, stacked=False):
     """Display cascading governorate, locality and neighborhood filters."""
 
     governorates = cached_get(
@@ -337,9 +353,9 @@ def select_geographic_area(base_url):
         for row in governorates
     }
 
-    left, middle, right = st.columns(3)
+    left, middle, right = (st, st, st) if stacked else st.columns(3)
 
-    governorate = left.selectbox(
+    governorate = remember(left.selectbox, "map_governorate",
         "Governorate",
         [None] + list(governorate_options),
         format_func=lambda code: (
@@ -347,7 +363,6 @@ def select_geographic_area(base_url):
             if code is None
             else governorate_options[code]
         ),
-        key="map_governorate",
     )
 
     locality_options = {}
@@ -364,7 +379,7 @@ def select_geographic_area(base_url):
             for row in localities
         }
 
-    locality = middle.selectbox(
+    locality = remember(middle.selectbox, f"map_locality_{governorate}",
         "Locality",
         [None] + list(locality_options),
         format_func=lambda code: (
@@ -373,7 +388,6 @@ def select_geographic_area(base_url):
             else locality_options[code]
         ),
         disabled=governorate is None,
-        key=f"map_locality_{governorate}",
     )
 
     neighborhood_options = {}
@@ -390,7 +404,7 @@ def select_geographic_area(base_url):
             for row in neighborhoods
         }
 
-    neighborhood = right.selectbox(
+    neighborhood = remember(right.selectbox, f"map_neighborhood_{locality}",
         "Neighborhood",
         [None] + list(neighborhood_options),
         format_func=lambda code: (
@@ -399,8 +413,17 @@ def select_geographic_area(base_url):
             else neighborhood_options[code]
         ),
         disabled=locality is None,
-        key=f"map_neighborhood_{locality}",
     )
+
+    if stacked:
+        for kind, code, options in (
+            ("neighborhood", neighborhood, neighborhood_options),
+            ("locality", locality, locality_options),
+            ("governorate", governorate, governorate_options),
+        ):
+            if code is not None:
+                return [{"area_type": kind, "area_code": code, "name": options[code]}]
+        return []
 
     if neighborhood is not None:
         return "neighborhood", neighborhood
