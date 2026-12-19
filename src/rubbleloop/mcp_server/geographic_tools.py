@@ -16,6 +16,7 @@ import geopandas as gpd
 from typing import Annotated
 from pydantic import Field
 
+from rubbleloop.mcp_server.spatial_output import spatial_result
 from rubbleloop.mcp_server.schemas import (
     LocationResolutionOutput,
     LocalityPopulationOutput,
@@ -129,7 +130,7 @@ def get_features_by_area(
             "attributes": attributes,
         })
 
-    return FeaturesByAreaOutput.model_validate(_json_safe({
+    return spatial_result(FeaturesByAreaOutput, _json_safe({
         "layer_name": layer_name,
         "area_type": area_type,
         "area_code": area_code,
@@ -170,7 +171,7 @@ def resolve_location(
         repository_root=PROJECT_ROOT,
     )
 
-    return LocationResolutionOutput.model_validate(
+    return spatial_result(LocationResolutionOutput,
         _json_safe(result)
     )
 
@@ -233,7 +234,7 @@ def get_locality_population(
     locality = selected_locality.iloc[0]
     record = selected_population.iloc[0]
 
-    return LocalityPopulationOutput.model_validate(
+    return spatial_result(LocalityPopulationOutput,
         _json_safe({
             "area_type": "locality",
             "locality_code": locality_code,
@@ -350,7 +351,7 @@ def get_area_relationships(
             "is_dominant": bool(row["is_dominant"]),
         })
 
-    return AreaRelationshipsOutput.model_validate(
+    return spatial_result(AreaRelationshipsOutput,
         _json_safe({
             "selected_area": selected_area,
             "related_area_type": related_type,

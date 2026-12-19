@@ -310,3 +310,29 @@ def test_invalid_feature_limit(limit):
             "24552790",
             limit=limit,
         )
+
+
+@pytest.mark.parametrize("ids,expected", [
+    ([83, 14], ["14"]), ([], []), (["nan"], []), ([""], []),
+])
+def test_spatial_facility_native_ids(geographic_data, monkeypatch, ids, expected):
+    features = gpd.GeoDataFrame(
+        {"source_layer": ["clinic"] * len(ids), "source_fid": [901] * len(ids)},
+        geometry=[Point(34.46, 31.51)] * len(ids), index=ids, crs="EPSG:4326",
+    )
+    monkeypatch.setattr(tools, "get_vector_info", lambda *args: {
+        "crs": "EPSG:4326", "feature_count": len(ids),
+    })
+    monkeypatch.setattr(tools, "load_vector_layer", lambda *args, **kwargs: features)
+    result = tools.get_features_by_area(
+        "critical_facility_points_gaza", "locality", "24552790", limit=1,
+    )
+    metadata = result.spatial_metadata
+    assert metadata.areas[0].area_code == "24552790"
+    if expected:
+        ref, = metadata.feature_refs
+        assert ref.id_field == "fid" and ref.feature_ids == expected
+        assert result.matched_features == 2 and result.truncated
+        assert result.results[0].attributes["source_fid"] == 901
+    else:
+        assert not metadata.feature_refs

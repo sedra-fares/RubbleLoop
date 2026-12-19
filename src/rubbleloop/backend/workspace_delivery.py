@@ -58,6 +58,9 @@ def _layer_instruction(index, ref):
             layer_name=ref.layer_name,
             id_field=ref.id_field,
             feature_ids=list(ref.feature_ids),
+            eps=ref.eps,
+            min_samples=ref.min_samples,
+            distance_m=ref.distance_m,
         )
         reason = reference_problem(request)
     except ValidationError:

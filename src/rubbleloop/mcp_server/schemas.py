@@ -44,6 +44,9 @@ class SpatialFeatureReference(ToolOutput):
     layer_name: str = Field(min_length=1, pattern=r"\S")
     id_field: str = Field(min_length=1, pattern=r"\S")
     feature_ids: list[str] = Field(min_length=1)
+    eps: float | None = Field(default=None, gt=0, strict=True, exclude_if=lambda v: v is None)
+    min_samples: int | None = Field(default=None, ge=1, strict=True, exclude_if=lambda v: v is None)
+    distance_m: float | None = Field(default=None, gt=0, strict=True, exclude_if=lambda v: v is None)
 
 
 class SpatialMetadata(ToolOutput):
