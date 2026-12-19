@@ -1,6 +1,6 @@
-
 """Read-only spatial analysis APIs for RubbleLoop."""
 
+import json
 import logging
 from math import isfinite
 from pathlib import Path
@@ -12,13 +12,13 @@ from fastapi import APIRouter, HTTPException, Query
 from pyproj import CRS as PyprojCRS
 from rasterio.crs import CRS as RasterioCRS
 
-from rubbleloop.analysis.debris_distribution import analyze_debris_distribution
 from rubbleloop.analysis.building_damage_distribution import analyze_building_damage_distribution
 from rubbleloop.analysis.debris_clustering import analyze_debris_clustering
-from rubbleloop.analysis.residential_exposure import analyze_residential_exposure
+from rubbleloop.analysis.debris_distribution import analyze_debris_distribution
 from rubbleloop.analysis.population_exposure import analyze_population_exposure
 from rubbleloop.analysis.priority_scoring import analyze_priority_scoring
-
+from rubbleloop.analysis.residential_exposure import analyze_residential_exposure
+from rubbleloop.data_access.spatial import load_vector_layer
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -78,6 +78,9 @@ def _run_analysis(function, **kwargs) -> dict[str, Any]:
             status_code=503,
             detail="Required analysis dataset is unavailable.",
         ) from exc
+
+    except HTTPException:
+        raise        
 
     except Exception as exc:
         logger.exception(
@@ -142,3 +145,100 @@ def get_priority_ranking() -> dict[str, Any]:
     """Return relative residential-area priority scores and ranks."""
 
     return _run_analysis(analyze_priority_scoring)
+
+
+@router.get("/priority/geojson")
+def get_priority_geojson() -> dict[str, Any]:
+    """Return residential priority scores joined with spatial geometries."""
+
+    try:
+        # Run existing priority analysis
+        priority_result = _run_analysis(analyze_priority_scoring)
+
+        priority_data = pd.DataFrame(
+            priority_result["priority_by_residential_area"]
+        )
+
+        if priority_data.empty:
+            raise ValueError("Priority analysis returned no results.")
+
+        # Load residential geometries
+        residential = load_vector_layer(
+            PROJECT_ROOT,
+            "residential_areas_gaza",
+        )
+
+        if residential.empty:
+            raise ValueError("Residential layer is empty.")
+
+        # Validate join identifiers
+        if (
+            residential["osm_id"].isna().any()
+            or priority_data["osm_id"].isna().any()
+        ):
+            raise ValueError("Missing osm_id values.")
+
+        if (
+            residential["osm_id"].duplicated().any()
+            or priority_data["osm_id"].duplicated().any()
+        ):
+            raise ValueError("Duplicate osm_id values found.")
+
+        # Normalize identifiers for reliable joining
+        residential["_join_id"] = residential["osm_id"].astype(str)
+        priority_data["_join_id"] = priority_data["osm_id"].astype(str)
+
+        # Join priority attributes with residential geometries
+        priority_fields = [
+            column
+            for column in priority_data.columns
+            if column not in ["osm_id", "name", "_join_id"]
+        ]
+
+        merged = residential.merge(
+            priority_data[["_join_id"] + priority_fields],
+            on="_join_id",
+            how="left",
+            validate="one_to_one",
+        )
+
+        merged = merged.drop(columns=["_join_id"])
+
+        if merged["priority_score"].isna().any():
+            raise ValueError(
+                "Some residential areas have no matching priority results."
+            )
+
+        # Prepare WGS84 GeoJSON
+        merged.geometry = merged.geometry.force_2d()
+        merged = merged.to_crs("EPSG:4326")
+
+        geojson = json.loads(
+            merged.to_json(
+                na="null",
+                drop_id=False,
+            )
+        )
+
+        return {
+            "type": "FeatureCollection",
+            "features": geojson["features"],
+            "layer_name": "residential_priority",
+            "feature_count": len(geojson["features"]),
+            "matched_count": len(merged),
+            "truncated": False,
+        }
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required spatial dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate priority GeoJSON")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate priority GeoJSON.",
+        ) from exc

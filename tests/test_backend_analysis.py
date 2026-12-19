@@ -1,6 +1,7 @@
 
 """Tests for the spatial analysis API integration."""
-
+import geopandas as gpd
+from shapely.geometry import Polygon
 import numpy as np
 import pandas as pd
 import pytest
@@ -240,3 +241,63 @@ def test_openapi_analysis_routes():
 
     for path, _, _ in CASES:
         assert "get" in paths[f"/analysis/{path}"]
+
+
+def test_priority_geojson_endpoint(monkeypatch):
+    priority_result = {
+        "priority_by_residential_area": [
+            {
+                "osm_id": "101",
+                "priority_score": 85.5,
+                "priority_rank": 1,
+                "building_damage_score": 90.0,
+                "debris_score": 80.0,
+            }
+        ]
+    }
+
+    residential = gpd.GeoDataFrame(
+        {
+            "osm_id": ["101"],
+            "name": ["Test Area"],
+        },
+        geometry=[
+            Polygon([
+                (34.4, 31.4),
+                (34.5, 31.4),
+                (34.5, 31.5),
+                (34.4, 31.5),
+                (34.4, 31.4),
+            ])
+        ],
+        crs="EPSG:4326",
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "analyze_priority_scoring",
+        lambda root: priority_result,
+    )
+
+    monkeypatch.setattr(
+        analysis,
+        "load_vector_layer",
+        lambda *args, **kwargs: residential.copy(),
+    )
+
+    response = client.get("/analysis/priority/geojson")
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["type"] == "FeatureCollection"
+    assert result["layer_name"] == "residential_priority"
+    assert result["feature_count"] == 1
+
+    feature = result["features"][0]
+
+    assert feature["geometry"]["type"] == "Polygon"
+    assert feature["properties"]["osm_id"] == "101"
+    assert feature["properties"]["priority_score"] == 85.5
+    assert feature["properties"]["priority_rank"] == 1
