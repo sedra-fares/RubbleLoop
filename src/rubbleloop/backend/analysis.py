@@ -1,5 +1,6 @@
 """Read-only spatial analysis APIs for RubbleLoop."""
 
+import geopandas as gpd
 import json
 import logging
 from math import isfinite
@@ -11,6 +12,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
 from pyproj import CRS as PyprojCRS
 from rasterio.crs import CRS as RasterioCRS
+from shapely.ops import unary_union
 
 from rubbleloop.analysis.building_damage_distribution import analyze_building_damage_distribution
 from rubbleloop.analysis.debris_clustering import analyze_debris_clustering
@@ -125,6 +127,183 @@ def get_debris_hotspots(
         min_samples=min_samples,
     )
 
+@router.get("/debris/geojson")
+def get_debris_geojson(
+    eps: float = Query(default=250.0, gt=0, allow_inf_nan=False),
+    min_samples: int = Query(default=5, ge=1),
+) -> dict[str, Any]:
+    """Return debris cells with their DBSCAN cluster assignments."""
+
+    try:
+        clustering_result = _run_analysis(
+            analyze_debris_clustering,
+            eps=eps,
+            min_samples=min_samples,
+        )
+
+        assignments = pd.DataFrame(clustering_result["assignments"])
+
+        debris = load_vector_layer(
+            PROJECT_ROOT,
+            "unep_debris_gaza",
+        )
+
+        if debris.empty or assignments.empty:
+            raise ValueError("Debris data or clustering assignments are empty.")
+
+        if not debris.index.is_unique or debris.index.isna().any():
+            raise ValueError("Debris source FIDs must be unique and non-null.")
+
+        if assignments["source_id"].isna().any():
+            raise ValueError("Clustering assignments contain missing source IDs.")
+
+        if assignments["source_id"].duplicated().any():
+            raise ValueError("Clustering assignments contain duplicate source IDs.")
+
+        assignments["source_id"] = assignments["source_id"].astype(int)
+
+        if set(debris.index) != set(assignments["source_id"]):
+            raise ValueError("Debris features and clustering assignments do not match.")
+
+        assignments = assignments.set_index("source_id")
+
+        debris["cluster_id"] = assignments["cluster_id"]
+        debris["debris_tonnes"] = assignments["debris_tonnes"]
+
+        debris.geometry = debris.geometry.force_2d()
+        debris = debris.to_crs("EPSG:4326")
+
+        geojson = json.loads(
+            debris.to_json(na="null", drop_id=False)
+        )
+
+        return {
+            "type": "FeatureCollection",
+            "layer_name": "debris_clusters",
+            "features": geojson["features"],
+            "feature_count": len(geojson["features"]),
+            "cluster_count": clustering_result["cluster_count"],
+            "noise_cells": clustering_result["noise_cells"],
+            "truncated": False,
+        }
+
+    except HTTPException:
+        raise
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required spatial dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate debris GeoJSON")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate debris GeoJSON.",
+        ) from exc
+
+@router.get("/hotspots/geojson")
+def get_hotspots_geojson(
+    eps: float = Query(default=250.0, gt=0, allow_inf_nan=False),
+    min_samples: int = Query(default=5, ge=1),
+) -> dict[str, Any]:
+    """Return dissolved GeoJSON geometries for DBSCAN debris clusters."""
+
+    try:
+        clustering_result = _run_analysis(
+            analyze_debris_clustering,
+            eps=eps,
+            min_samples=min_samples,
+        )
+
+        assignments = pd.DataFrame(clustering_result["assignments"])
+        debris = load_vector_layer(PROJECT_ROOT, "unep_debris_gaza")
+
+        if debris.empty or assignments.empty:
+            raise ValueError("Debris data or clustering assignments are empty.")
+
+        if not debris.index.is_unique or debris.index.isna().any():
+            raise ValueError("Debris source FIDs must be unique and non-null.")
+
+        if assignments["source_id"].isna().any():
+            raise ValueError("Clustering assignments contain missing source IDs.")
+
+        if assignments["source_id"].duplicated().any():
+            raise ValueError("Clustering assignments contain duplicate source IDs.")
+
+        assignments["source_id"] = assignments["source_id"].astype(int)
+
+        if set(debris.index) != set(assignments["source_id"]):
+            raise ValueError("Debris features and clustering assignments do not match.")
+
+        assignments = assignments.set_index("source_id")
+
+        debris["cluster_id"] = assignments["cluster_id"]
+        debris["debris_tonnes"] = assignments["debris_tonnes"]
+
+        # Exclude DBSCAN noise points.
+        clustered_debris = debris[debris["cluster_id"] != -1].copy()
+
+        if clustered_debris.empty:
+            raise ValueError("No debris clusters were identified.")
+
+        # Dissolve debris cells into one geometry per cluster.
+        hotspot_records = []
+
+        for cluster_id, group in clustered_debris.groupby("cluster_id"):
+            known_values = group["debris_tonnes"].dropna()
+
+            hotspot_records.append(
+                {
+                    "cluster_id": int(cluster_id),
+                    "cell_count": int(len(group)),
+                    "known_debris_cells": int(len(known_values)),
+                    "missing_debris_cells": int(group["debris_tonnes"].isna().sum()),
+                    "total_debris_tonnes": (
+                        float(known_values.sum()) if len(known_values) else None
+                    ),
+                    "geometry": unary_union(group.geometry.tolist()),
+                }
+            )
+
+        hotspots = gpd.GeoDataFrame(
+            hotspot_records,
+            geometry="geometry",
+            crs=debris.crs,
+        )
+
+        hotspots.geometry = hotspots.geometry.force_2d()
+        hotspots = hotspots.to_crs("EPSG:4326")
+
+        geojson = json.loads(
+            hotspots.to_json(na="null", drop_id=False)
+        )
+
+        return {
+            "type": "FeatureCollection",
+            "layer_name": "debris_hotspots",
+            "features": geojson["features"],
+            "feature_count": len(geojson["features"]),
+            "noise_cells": clustering_result["noise_cells"],
+            "truncated": False,
+        }
+
+    except HTTPException:
+        raise
+
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Required spatial dataset is unavailable.",
+        ) from exc
+
+    except Exception as exc:
+        logger.exception("Failed to generate hotspot GeoJSON")
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate hotspot GeoJSON.",
+        ) from exc
 
 @router.get("/residential-exposure")
 def get_residential_exposure() -> dict[str, Any]:
