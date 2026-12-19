@@ -3,15 +3,12 @@
 import geopandas as gpd
 import json
 import logging
-from math import isfinite
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query
-from pyproj import CRS as PyprojCRS
-from rasterio.crs import CRS as RasterioCRS
 from shapely.ops import unary_union
 
 from rubbleloop.analysis.building_damage_distribution import analyze_building_damage_distribution
@@ -21,7 +18,7 @@ from rubbleloop.analysis.population_exposure import analyze_population_exposure
 from rubbleloop.analysis.priority_scoring import analyze_priority_scoring
 from rubbleloop.analysis.residential_exposure import analyze_residential_exposure
 from rubbleloop.data_access.spatial import load_vector_layer
-import geopandas as gpd
+from rubbleloop.backend.serialization import json_safe
 
 from rubbleloop.analysis.road_proximity_damage import (
     analyze_road_proximity_damage,
@@ -44,35 +41,8 @@ router = APIRouter(
 
 
 def _json_safe(value):
-    """Preserve analysis values while converting scientific Python types."""
-
-    if value is None or value is pd.NA or value is pd.NaT:
-        return None
-
-    if isinstance(value, (RasterioCRS, PyprojCRS)):
-        return value.to_string()
-
-    if isinstance(value, np.generic):
-        return _json_safe(value.item())
-
-    if isinstance(value, float):
-        return value if isfinite(value) else None
-
-    if isinstance(value, (str, int, bool)):
-        return value
-
-    if isinstance(value, dict):
-        return {
-            key: _json_safe(item)
-            for key, item in value.items()
-        }
-
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-
-    raise TypeError(
-        f"Unsupported analysis value type: {type(value).__name__}"
-    )
+    """Compatibility wrapper for shared JSON serialization."""
+    return json_safe(value)
 
 
 def _run_analysis(function, **kwargs) -> dict[str, Any]:

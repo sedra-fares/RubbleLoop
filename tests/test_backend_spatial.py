@@ -327,11 +327,139 @@ def test_geojson_timestamp_serialization():
     assert features[0]["properties"]["value"] == 10
     assert features[1]["properties"]["value"] == 20
 
+
+def test_serializer_uses_stable_index_ids_and_preserves_2d_geometry():
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    gdf = gpd.GeoDataFrame(
+        {"value": [10, 20]},
+        geometry=[
+            Point(34.4, 31.5, 100),
+            Point(34.5, 31.6, 200),
+        ],
+        index=[101, 205],
+        crs="EPSG:4326",
+    )
+
+    result = serialize_feature_collection(
+        gdf,
+        layer_name="test_layer",
+        id_fields=("fid",),
+        index_field="fid",
+    )
+
+    assert [feature["id"] for feature in result["features"]] == [101, 205]
+    assert result["feature_count"] == 2
+    assert result["features"][0]["geometry"]["coordinates"] == [34.4, 31.5]
+    assert len(result["features"][1]["geometry"]["coordinates"]) == 2
+
+
+def test_serializer_uses_composite_ids_and_preserves_properties():
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    gdf = gpd.GeoDataFrame(
+        {
+            "source_layer": ["gis_osm_pois_free"],
+            "source_fid": [7295],
+            "osm_id": ["503992975"],
+        },
+        geometry=[Point(34.4, 31.5)],
+        crs="EPSG:4326",
+    )
+
+    result = serialize_feature_collection(
+        gdf,
+        layer_name="critical_facility_points_gaza",
+        id_fields=("source_layer", "source_fid"),
+    )
+
+    feature = result["features"][0]
+    assert feature["id"] == '["gis_osm_pois_free",7295]'
+    assert feature["properties"]["osm_id"] == "503992975"
+
+
+def test_serializer_reprojects_geometry_to_epsg_4326():
+    from pyproj import Transformer
+
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    transformer = Transformer.from_crs(
+        "EPSG:4326", "EPSG:3857", always_xy=True
+    )
+    x, y = transformer.transform(34.4, 31.5)
+
+    gdf = gpd.GeoDataFrame(
+        {"fid": [1]},
+        geometry=[Point(x, y)],
+        crs="EPSG:3857",
+    )
+
+    result = serialize_feature_collection(
+        gdf,
+        layer_name="projected_layer",
+        id_fields=("fid",),
+    )
+
+    coordinates = result["features"][0]["geometry"]["coordinates"]
+    assert coordinates[0] == pytest.approx(34.4, abs=1e-5)
+    assert coordinates[1] == pytest.approx(31.5, abs=1e-5)
+
+
+def test_serializer_rejects_null_identifiers():
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    gdf = gpd.GeoDataFrame(
+        {"fid": [1, None]},
+        geometry=[Point(34.4, 31.5), Point(34.5, 31.6)],
+        crs="EPSG:4326",
+    )
+
+    with pytest.raises(ValueError, match="Null feature identifier"):
+        serialize_feature_collection(
+            gdf,
+            layer_name="test_layer",
+            id_fields=("fid",),
+        )
+
+
+def test_serializer_rejects_duplicate_identifiers():
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    gdf = gpd.GeoDataFrame(
+        {"fid": [7, 7]},
+        geometry=[Point(34.4, 31.5), Point(34.5, 31.6)],
+        crs="EPSG:4326",
+    )
+
+    with pytest.raises(ValueError, match="Duplicate feature identifiers"):
+        serialize_feature_collection(
+            gdf,
+            layer_name="test_layer",
+            id_fields=("fid",),
+        )
+
+
+def test_serializer_rejects_missing_identifier_field():
+    from rubbleloop.backend.serialization import serialize_feature_collection
+
+    gdf = gpd.GeoDataFrame(
+        {"other": [1]},
+        geometry=[Point(34.4, 31.5)],
+        crs="EPSG:4326",
+    )
+
+    with pytest.raises(ValueError, match="unavailable"):
+        serialize_feature_collection(
+            gdf,
+            layer_name="test_layer",
+            id_fields=("missing_id",),
+        )
+
 def test_feature_pagination(spatial_data):
     first = client.get(FEATURES_URL, params={"limit": 2}).json()
     second = client.get(FEATURES_URL, params={"limit": 2, "offset": 2}).json()
     end = client.get(FEATURES_URL, params={"limit": 2, "offset": 3}).json()
-    assert [f["id"] for f in first["features"] + second["features"]] == ["0", "1", "2"]
+    assert [f["id"] for f in first["features"] + second["features"]] == [0, 1, 2]
     assert first["truncated"] is True
     assert second["matched_count"] == 3
     assert second["feature_count"] == 1
