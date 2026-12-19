@@ -18,14 +18,16 @@ from rubbleloop.backend.schemas import (
 from rubbleloop.backend.analysis import router as analysis_router
 from rubbleloop.backend.assistant import router as assistant_router
 
-import json
 import logging
 
 from pyproj import Transformer
 
 from typing import Literal
 
-from datetime import date
+from rubbleloop.backend.serialization import (
+    json_safe,
+    serialize_feature_collection,
+)
 
 from rubbleloop.backend.areas import (
     router as areas_router,
@@ -46,13 +48,8 @@ app.include_router(analysis_router)
 app.include_router(assistant_router)
 
 def _serialize_spatial_attribute(value):
-    """Convert temporal spatial attributes into JSON-compatible values."""
-    if isinstance(value, date):
-        return value.isoformat()
-
-    raise TypeError(
-        f"Object of type {type(value).__name__} is not JSON serializable"
-    )
+    """Compatibility wrapper for shared spatial JSON serialization."""
+    return json_safe(value)
 
 @app.get("/")
 def root():
@@ -252,25 +249,17 @@ def get_layer_features(
 
         gdf = gdf.sort_index().iloc[offset:offset + limit].copy()
 
-        gdf.geometry = gdf.geometry.force_2d()
-        gdf = gdf.to_crs("EPSG:4326")
-
-        result = json.loads(
-            gdf.to_json(
-                na="null",
-                drop_id=False,
-                default=_serialize_spatial_attribute,
-            )
+        result = serialize_feature_collection(
+            gdf,
+            layer_name=layer_name,
+            id_fields=info["source_identifier_fields"],
+            index_field=info["fid_column"],
         )
 
-        return {
-            "type": "FeatureCollection",
-            "features": result["features"],
-            "layer_name": layer_name,
-            "feature_count": len(result["features"]),
-            "matched_count": matched_count,
-            "truncated": matched_count > offset + limit,
-        }
+        result["matched_count"] = matched_count
+        result["truncated"] = matched_count > offset + limit
+
+        return result
 
     except HTTPException:
         raise

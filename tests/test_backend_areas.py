@@ -113,6 +113,8 @@ def area_data(monkeypatch):
         lambda root, name: {
             "crs": "EPSG:32636",
             "feature_count": len(features),
+            "fid_column": "fid",
+            "source_identifier_fields": ("fid",),
         },
     )
 

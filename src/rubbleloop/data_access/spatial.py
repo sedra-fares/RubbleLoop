@@ -28,6 +28,19 @@ _SOURCE_IDS = {
     "critical_facility_polygons_gaza": ("source_layer", "source_fid", "osm_id"),
 }
 
+# Fields used to construct stable GeoJSON Feature IDs.
+# Other layers use their native GeoPackage FID.
+_FEATURE_ID_FIELDS = {
+    "gaza_boundary": ("adm1_pcode",),
+    "osm_roads_gaza": ("osm_id",),
+    "osm_buildings_gaza": ("osm_id",),
+    "unosat_buildings_gaza": ("OBJECTID",),
+    "unosat_roads_gaza": ("OBJECTID",),
+    "residential_areas_gaza": ("osm_id",),
+    "critical_facility_points_gaza": ("source_layer", "source_fid"),
+    "critical_facility_polygons_gaza": ("source_layer", "source_fid"),
+}
+
 
 def _approved_layers(config):
     return dict.fromkeys(
@@ -138,7 +151,10 @@ def get_vector_info(repository_root, layer_name):
         "field_subtypes": dict(zip(fields, info["ogr_subtypes"])),
         "fid_column": info["fid_column"],
         "geometry_column": info["geometry_name"],
-        "source_identifier_fields": _SOURCE_IDS.get(layer_name, (info["fid_column"],)),
+        "source_identifier_fields": _FEATURE_ID_FIELDS.get(
+            layer_name,
+            (info["fid_column"],),
+        ),
         "extent": info["total_bounds"],
     }
 
