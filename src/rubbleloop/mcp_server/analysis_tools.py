@@ -71,6 +71,7 @@ from rubbleloop.analysis.road_proximity_damage import (
     summarize_road_damage,
 )
 from rubbleloop.data_access.spatial import load_vector_layer
+from rubbleloop.mcp_server.spatial_output import spatial_result
 from pathlib import Path
 import math
 from rubbleloop.analysis.building_damage_distribution import (
@@ -134,7 +135,7 @@ def get_debris_statistics() -> DebrisStatisticsOutput:
     This tool does not provide locality-specific statistics.
     """
     result = analyze_debris_distribution(PROJECT_ROOT)
-    return DebrisStatisticsOutput.model_validate(
+    return spatial_result(DebrisStatisticsOutput,
         _json_safe(result)
     )
 
@@ -194,7 +195,7 @@ def get_debris_by_area(
             reverse=True,
         )[:limit]
 
-    return DebrisByAreaOutput.model_validate(
+    return spatial_result(DebrisByAreaOutput,
         _json_safe({
             "area_type": area_type,
             "area_code": area_code,
@@ -262,7 +263,7 @@ def get_building_damage(
         if not rows:
             raise ValueError(f"Area not found: {area_name}")
 
-    return BuildingDamageOutput.model_validate(_json_safe({
+    return spatial_result(BuildingDamageOutput, _json_safe({
         "source": "UNOSAT",
         "group_by": group_by,
         "area_name": area_name,
@@ -315,7 +316,7 @@ def get_debris_clusters(
         reverse=True,
     )[:limit]
 
-    return DebrisClustersOutput.model_validate(_json_safe({
+    return spatial_result(DebrisClustersOutput, _json_safe({
         "source": "UNEP July 2025",
         "algorithm": result["algorithm"],
         "crs": result["crs"],
@@ -399,7 +400,7 @@ def find_nearby_features(
         columns=nearby.geometry.name
     )
 
-    return NearbyFeaturesOutput.model_validate(_json_safe({
+    return spatial_result(NearbyFeaturesOutput, _json_safe({
         "source_layer": "unep_debris_gaza",
         "target_layer": target_layer,
         "distance_m": distance_m,
@@ -413,7 +414,7 @@ def find_nearby_features(
             "Facility records may represent duplicate real-world facilities.",
             "Returned features are not ranked by distance.",
         ],
-    }))
+    }), native_ids=records.index)
 
 def get_road_damage(
     distance_m: Annotated[
@@ -445,7 +446,7 @@ def get_road_damage(
 
     result = summarize_road_damage(analysis)
 
-    return RoadDamageOutput.model_validate(_json_safe({
+    return spatial_result(RoadDamageOutput, _json_safe({
         "source": "UNOSAT",
         "distance_m": distance_m,
         "length_unit": "metres",
@@ -526,7 +527,7 @@ def get_residential_exposure(
         if key != "exposure_by_residential_area"
     }
 
-    return ResidentialExposureOutput.model_validate(_json_safe({
+    return spatial_result(ResidentialExposureOutput, _json_safe({
         "source": "UNOSAT and OSM",
         "osm_id": osm_id,
         "summary": summary,
@@ -576,7 +577,7 @@ def get_population_exposure(
         if key != "population_by_residential_area"
     }
 
-    return PopulationExposureOutput.model_validate(_json_safe({
+    return spatial_result(PopulationExposureOutput, _json_safe({
         "source": "WorldPop 2025 and OSM",
         "osm_id": osm_id,
         "unit": "estimated people",
@@ -643,7 +644,7 @@ def get_priority_ranking(
         for row in selected
     ]
 
-    return PriorityRankingOutput.model_validate(_json_safe({
+    return spatial_result(PriorityRankingOutput, _json_safe({
         "source": "UNOSAT, UNEP, WorldPop and OSM",
         "osm_id": osm_id,
         "summary": result["summary"],
@@ -727,7 +728,7 @@ def get_residential_debris_exposure(
     else:
         selected = records.head(limit)
 
-    return ResidentialDebrisExposureOutput.model_validate(_json_safe({
+    return spatial_result(ResidentialDebrisExposureOutput, _json_safe({
         "source": "UNEP July 2025 and OSM residential areas",
         "osm_id": osm_id,
         "rank_by": rank_by,
@@ -788,7 +789,7 @@ def get_population_near_debris(
 
     row = analysis.drop(columns="geometry").iloc[0].to_dict()
 
-    return PopulationNearDebrisOutput.model_validate(
+    return spatial_result(PopulationNearDebrisOutput,
         _json_safe({
             "source": "UNEP July 2025 and WorldPop 2025",
             **row,
@@ -948,7 +949,7 @@ def get_cluster_facility_proximity(
             ),
         })
 
-    return ClusterFacilityProximityOutput.model_validate(
+    return spatial_result(ClusterFacilityProximityOutput,
         _json_safe({
             "source": "UNEP July 2025 and OSM critical facility points",
             "algorithm": "DBSCAN",
@@ -1105,7 +1106,7 @@ def get_locality_priority_comparison(
             ),
         )[:limit]
 
-    return LocalityPriorityComparisonOutput.model_validate(
+    return spatial_result(LocalityPriorityComparisonOutput,
         _json_safe({
             "source": (
                 "UNOSAT building damage, UNEP debris, "

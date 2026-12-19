@@ -1035,3 +1035,122 @@ The following responsibilities remain for subsequent tasks:
 - LLM-005: Preserve structured spatial results in the assistant response.
 
 No new datasets or dependencies are introduced.
+
+## MCP-008 - Spatial output integration
+
+### Objective and implementation
+
+Connect validated analysis rows to existing workspace geometry producers without
+adding geometry to analytical responses. The analysis and geographic wrappers
+call `mcp_server/spatial_output.py` after an analysis succeeds. It validates the
+original output, copies limitations and adds MCP-007 areas, metrics and feature
+references. No MCP tool makes HTTP requests. Existing projected analyses use
+EPSG:32636 and map delivery uses EPSG:4326 longitude/latitude.
+
+### Integration matrix
+
+The last column describes retrieval for the returned scope. Raw identifiers
+select existing geometry only. Analytical attributes remain in the tool result.
+Area codes are strings and preserve leading zeros.
+
+| MCP tool | Evidence and scope | Retrieval and limitations |
+|---|---|---|
+| `get_debris_statistics` | Study-wide known tonnes and mean | Metrics only. No individual UNEP cells. |
+| `get_debris_by_area` | Allocated tonnes for selected or ranked rows | Returned locality or neighborhood codes. No cell assignment IDs. |
+| `get_debris_clusters` | Ranked DBSCAN clusters | `debris_hotspots.cluster_id` with eps and min_samples. Excludes noise. |
+| `get_building_damage` | Group counts with optional name filter | Selected count only. No UNOSAT OBJECTIDs or verified area codes. |
+| `get_road_damage` | Length and proximity summaries at distance_m | Metrics only. No per-segment OBJECTIDs for road_damage_proximity. |
+| `find_nearby_features` | Targets within distance_m of positive cells | Raw target layer by native fid. Radius describes selection only. |
+| `get_residential_exposure` | Damage sites per selected zone | `residential_areas_gaza.osm_id`, boundary only. |
+| `get_population_exposure` | Modeled population per selected zone | `residential_population_exposure.osm_id`, requires matching precomputed export. |
+| `get_priority_ranking` | Selected scores and ranks | `residential_priority.osm_id`, existing fixed scoring. |
+| `get_residential_debris_exposure` | Allocated tonnes or density ranking | `residential_areas_gaza.osm_id`, boundary only. |
+| `get_population_near_debris` | Modeled people in one dissolved positive-cell buffer | `population_near_debris_exposure.feature_id`, compact JSON array of layer and float distance_m. Forward distance_m. |
+| `get_cluster_facility_proximity` | Selected clusters and nearby facility summaries | `debris_hotspots.cluster_id` with eps and min_samples. Facility radius does not define the footprint. No facility IDs in summaries. |
+| `get_locality_priority_comparison` | Returned localities and aggregate scores | Locality codes only. No individual residential assignments. |
+| `get_features_by_area` | Intersection with exact area | Area type/code and returned raw layer fids. Features are whole, not clipped. |
+| `get_area_geometry` | Requested area type/code | Existing GeoJSON Feature and bbox unchanged. No redundant metadata. |
+| `resolve_location` | Geographic candidates | Only one resolved match supplies an area. Ambiguity remains unresolved. |
+| `get_locality_population` | Year, population and data type | Locality code and labeled metric. Projections are estimates. |
+| `get_area_relationships` | Selected and related areas | Area codes for both sides. Intersections do not establish administrative ownership. |
+
+### Identifier and delivery rules
+
+- `load_vector_layer` explicitly reads native GeoPackage FIDs as the index.
+  Intersection filtering and the proximity join retain those indices. Only
+  returned rows supply IDs. Facility attributes can contain a source FID
+  shared across source layers. A raw facility's canonical feature ID combines
+  source_layer and source_fid. These tools instead select the processed fid.
+- Raw selectors accept no analysis parameters. No tool here returns DBSCAN
+  cell assignments for `debris_clusters.source_fid`. Cluster zero is valid.
+  Parameter-dependent IDs also depend on unchanged input data. No snapshot
+  or precomputed export freshness check exists.
+- `SpatialFeatureReference` adds optional eps, min_samples and distance_m.
+  Absent parameters are omitted on serialization. The assistant preserves
+  each reference in its original analysis. The workspace delivery builder
+  forwards the fields to the existing request validator. Missing or extraneous
+  parameters remain unsupported. Clients must POST each complete reference
+  to `/workspace/features` and retain it across offset/limit pages.
+- A ready instruction indicates contract compatibility. Check missing IDs,
+  matched count, returned count and next offset separately. Pagination cannot
+  recover rows excluded by a tool limit. Invalid or repeated IDs suppress
+  the reference group. Area retrieval uses `GET /areas/geometry`.
+- MCP-009 remains responsible for presentation metadata and extents. LLM-010
+  retains broader assistant scenario testing. No live Gemini call was required.
+
+### Residential population export
+
+From the repository root with the project virtual environment activated,
+run the existing exporter against the same processed GeoPackage and WorldPop
+raster used by MCP. Regenerate it whenever those inputs change.
+
+```powershell
+python -m rubbleloop.analysis.export_population_exposure
+```
+
+The command writes `data/processed/residential_population_exposure.geojson`.
+This file is ignored by Git. The workspace population layer returns HTTP 503
+if it is missing.
+
+### Verification
+
+The pre-merge test follows two DBSCAN analyses with identical feature IDs
+and different parameters, a population buffer and a parameter-free priority
+reference through the assistant service, `POST /assistant/ask` and the
+returned `POST /workspace/features` instructions. The provider response
+and geometry producers are synthetic. Strict numeric validation rejects
+boolean and string parameters. Incomplete or incompatible parameter sets
+produce unsupported instructions and HTTP 422 on direct retrieval.
+
+Windows virtual environment with pyproj PROJ data and distinct pytest base
+directories. Synthetic tests cover scope, native IDs, invalid and empty
+selections, nullable metrics, parameter round trips and paged retrieval.
+
+| Run | Passed | Failed | Skipped | Deselected |
+|---|---:|---:|---:|---:|
+| Baseline `-k "mcp or llm"` | 1583 | 0 | 0 | 560 |
+| Initial targeted `-k "mcp or llm or backend or spatial_output"` | 1747 | 0 | 0 | 407 |
+| Initial full pytest | 2151 | 2 | 1 | 0 |
+| Pre-merge `tests/test_mcp_analysis_tools.py -k spatial` | 20 | 0 | 0 | 146 |
+| Pre-merge regression (101.07 s) | 2163 | 0 | 1 | 2 |
+
+The pre-merge regression excluded only the two Windows privilege tests.
+
+```powershell
+python -m pytest tests -q -k "not test_symlink_cannot_escape_repository and not test_configuration_file_cannot_escape_repository"
+```
+
+Both initial failures were WinError 1314 during symlink creation in
+`tests/test_configuration.py` (repository and configuration file escape
+checks). These tests remain unchanged. Pip reported no broken requirements.
+
+Local checks called the workspace retrieval function with emitted references.
+Facility area and nearby queries matched source attributes. Hotspots 273 and
+33 matched cell counts, as did cluster 0 at eps 260 and min_samples 4.
+The 120 m buffer matched estimated population. Residential boundaries
+matched OSM IDs and priority scores matched the derived layer. Residential
+population initially returned 503. Running the existing ignored GeoJSON
+export restored retrieval and estimates matched. Area geometry checks covered
+resolution, relationships, locality population, locality and neighborhood
+debris and locality priority. These are sample checks against local data,
+not verification of every possible query or a deployed frontend.

@@ -46,6 +46,9 @@ def test_get_debris_statistics(monkeypatch):
 
     result = analysis_tools.get_debris_statistics().model_dump(mode="json")
 
+    metadata = result.pop("spatial_metadata")
+    assert metadata["metrics"][0]["value"] == 5000.0
+    assert metadata["feature_refs"] == []
     assert result == expected
 
 
@@ -378,6 +381,7 @@ def mock_proximity_analysis(monkeypatch):
 
     target = gpd.GeoDataFrame(
         {"name": ["School", "Hospital", "Clinic"]},
+        index=[81, 93, 15],
         geometry=[
             Point(10, 10),
             Point(20, 20),
@@ -406,6 +410,7 @@ def test_nearby_features(mock_proximity_analysis):
         limit=1,
     ).model_dump(mode="json")
 
+    assert result["spatial_metadata"]["feature_refs"][0]["feature_ids"] == ["81"]
     assert result["total_target_features"] == 3
     assert result["matched_features"] == 2
     assert result["returned_features"] == 1
@@ -977,6 +982,7 @@ def test_population_near_debris_json_serialization(
     payload = result.model_dump(mode="json")
 
     assert "geometry" not in payload
+    assert payload.pop("spatial_metadata")["feature_refs"][0]["distance_m"] == 100.0
     assert len(payload) == 15
 
     json.dumps(payload, allow_nan=False)
@@ -1154,6 +1160,7 @@ def test_cluster_facility_specific_cluster(
     )
 
     assert result.returned_clusters == 1
+    assert result.spatial_metadata.feature_refs[0].feature_ids == ["2"]
     assert result.results[0].cluster_id == 2
     assert result.results[0].facilities_truncated is False
 
@@ -1427,3 +1434,201 @@ def test_locality_priority_invalid_arguments(
 ):
     with pytest.raises(ValueError):
         locality_priority_mock(**arguments)
+
+
+# MCP-008: exercise the public tools with the same synthetic analysis fixtures.
+def test_spatial_hotspot_delivery(mock_clustering_analysis, monkeypatch):
+    from rubbleloop.backend import workspace
+    from rubbleloop.backend.workspace_delivery import _layer_instruction
+    from rubbleloop.llm.assistant_schemas import AssistantVisualization
+
+    refs = []
+    for eps, samples in [(175.5, 2), (300, 4)]:
+        result = analysis_tools.get_debris_clusters(eps, samples, limit=2)
+        ref, = result.spatial_metadata.feature_refs
+        assert ref.feature_ids == [str(c.cluster_id) for c in result.clusters]
+        assert "-1" not in ref.feature_ids
+        assert (ref.eps, ref.min_samples) == (eps, samples)
+        refs.append(ref)
+
+    view = AssistantVisualization(layers=refs)
+    layers = AssistantVisualization.model_validate_json(view.model_dump_json()).layers
+    assert layers == refs and layers[0] != layers[1]
+    assert all(_layer_instruction(i, r).status == "ready" for i, r in enumerate(layers))
+
+    def hotspots(eps, min_samples):
+        assert (eps, min_samples) == (175.5, 2)
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": None, "properties": {"cluster_id": int(key)}}
+            for key in reversed(layers[0].feature_ids)
+        ]}
+
+    monkeypatch.setattr(workspace.analysis, "get_hotspots_geojson", hotspots)
+    request = workspace.FeatureReferenceRequest(**layers[0].model_dump(), limit=1)
+    page = workspace.get_referenced_features(request)
+    assert page.matched_count == 2 and page.truncated and page.next_offset == 1
+    assert page.features[0].id == layers[0].feature_ids[0]
+    page = workspace.get_referenced_features(request.model_copy(update={"offset": 1}))
+    assert not page.truncated and page.features[0].id == layers[0].feature_ids[1]
+
+
+def test_spatial_buffer(population_near_debris_mock):
+    from rubbleloop.backend.workspace_delivery import _layer_instruction
+
+    result = analysis_tools.get_population_near_debris(132.5)
+    ref, = result.spatial_metadata.feature_refs
+    assert ref.feature_ids == ['["unep_debris_gaza",132.5]']
+    assert ref.distance_m == 132.5
+    assert _layer_instruction(0, ref).status == "ready"
+    legacy = ref.model_copy(update={"distance_m": None})
+    assert set(legacy.model_dump()) == {"layer_name", "id_field", "feature_ids"}
+    assert _layer_instruction(0, legacy).status == "unsupported"
+
+
+@pytest.mark.parametrize("tool,layer", [
+    ("get_residential_exposure", "residential_areas_gaza"),
+    ("get_population_exposure", "residential_population_exposure"),
+    ("get_priority_ranking", "residential_priority"),
+])
+def test_spatial_residential_scope(mock_residential_analyses, tool, layer):
+    result = getattr(analysis_tools, tool)(osm_id="101")
+    ref, = result.spatial_metadata.feature_refs
+    assert (ref.layer_name, ref.id_field, ref.feature_ids) == (layer, "osm_id", ["101"])
+
+
+def test_spatial_area_scope(mock_area_analysis):
+    result = analysis_tools.get_debris_by_area("locality", "001")
+    area, = result.spatial_metadata.areas
+    assert (area.area_type, area.area_code) == ("locality", "001")
+    assert not result.spatial_metadata.feature_refs
+    with pytest.raises(ValueError):
+        analysis_tools.get_debris_by_area("locality", "missing")
+
+
+def test_spatial_missing_and_zero(monkeypatch):
+    monkeypatch.setattr(analysis_tools, "analyze_debris_distribution", lambda root: {
+        "layer": "unep_debris_gaza", "crs": "EPSG:32636",
+        "total_cells": 1, "known_cells": 0, "missing_cells": 1,
+        "zero_cells": 0, "positive_cells": 0, "partially_outside_boundary_cells": 0,
+        "total_known_debris_tonnes": 0, "mean_debris_tonnes": None,
+        "median_debris_tonnes": None, "std_debris_tonnes": None,
+        "min_debris_tonnes": None, "max_debris_tonnes": None, "percentiles": {},
+    })
+    metadata = analysis_tools.get_debris_statistics().spatial_metadata
+    assert [m.value for m in metadata.metrics] == [0, None]
+    assert not metadata.feature_refs
+
+
+def test_spatial_assistant_delivery_flow(
+    mock_clustering_analysis, population_near_debris_mock, mock_residential_analyses,
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from fastapi.testclient import TestClient
+
+    from rubbleloop.backend import analysis, assistant, main
+    from rubbleloop.llm import assistant_service
+    from rubbleloop.llm.multiple_analysis import collect_analysis_results
+    from rubbleloop.llm.orchestrator import AssistantResult
+    from rubbleloop.llm.provider import ToolCall, ToolResult
+    from rubbleloop.llm.response_validation import ResponseValidation
+    from rubbleloop.llm.safe_execution import SafeAssistantResult
+
+    calls = (
+        ToolCall("get_debris_clusters", {"eps": 175.5, "min_samples": 2}, "a"),
+        ToolCall("get_debris_clusters", {"eps": 300.0, "min_samples": 4}, "b"),
+        ToolCall("get_population_near_debris", {"distance_m": 132.5}, "c"),
+        ToolCall("get_priority_ranking", {"osm_id": "101"}, "d"),
+    )
+    results = tuple(
+        ToolResult(call.name, getattr(analysis_tools, call.name)(
+            **call.arguments
+        ).model_dump(mode="json"), call.call_id)
+        for call in calls
+    )
+    expected = [r.result["spatial_metadata"]["feature_refs"][0] for r in results]
+    assert expected[-1] == {
+        "layer_name": "residential_priority", "id_field": "osm_id", "feature_ids": ["101"],
+    }
+    internal = AssistantResult(
+        question="Compare results", answer="Synthetic results", model="mock",
+        provider="mock", rounds=1, tool_calls=calls, tool_results=results,
+        analyses=collect_analysis_results(calls, results),
+        validation=ResponseValidation(
+            is_valid=True, has_evidence=True, requires_clarification=False,
+        ),
+    )
+    monkeypatch.setattr(assistant_service, "safe_ask", AsyncMock(
+        return_value=SafeAssistantResult(success=True, result=internal)
+    ))
+    service = assistant_service.AssistantService(assistant=object())
+    monkeypatch.setattr(assistant, "get_assistant_service", lambda: service)
+
+    received = []
+
+    def collection(field, ids, **parameters):
+        received.append(parameters)
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": None, "id": key, "properties": {field: key}}
+            for key in ids
+        ]}
+
+    def hotspots(*, eps, min_samples):
+        return collection("cluster_id", expected[0]["feature_ids"],
+                          eps=eps, min_samples=min_samples)
+
+    def buffer(*, distance_m):
+        return collection("feature_id", ['["unep_debris_gaza",132.5]'], distance_m=distance_m)
+
+    monkeypatch.setattr(analysis, "get_hotspots_geojson", hotspots)
+    monkeypatch.setattr(analysis, "get_population_near_debris_geojson", buffer)
+    monkeypatch.setattr(analysis, "get_priority_geojson", lambda: collection("osm_id", ["101"]))
+    client = TestClient(main.app)
+    response = client.post("/assistant/ask", json={"question": internal.question})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["visualization"]["layers"] == expected
+    groups = data["workspace"]["groups"]
+    for group, item, original in zip(groups, data["analyses"], expected, strict=True):
+        assert group["analysis_id"] == item["analysis_id"]
+        instruction, = group["layers"]
+        assert instruction["status"] == "ready"
+        ref = item["layers"][instruction["reference_index"]]
+        assert ref == original
+        page = client.post(instruction["endpoint"], json=ref)
+        assert page.status_code == 200, page.text
+        assert [f["id"] for f in page.json()["features"]] == ref["feature_ids"]
+    assert received == [calls[0].arguments, calls[1].arguments, calls[2].arguments, {}]
+
+
+@pytest.mark.parametrize("params", [
+    {}, {"eps": 100}, {"min_samples": 3},
+    {"eps": 100, "min_samples": 3, "distance_m": 50},
+])
+def test_spatial_incomplete_or_incompatible_parameters(params):
+    from fastapi.testclient import TestClient
+    from rubbleloop.backend.main import app
+    from rubbleloop.backend.workspace_delivery import _layer_instruction
+    from rubbleloop.mcp_server.schemas import SpatialFeatureReference
+
+    ref = SpatialFeatureReference(
+        layer_name="debris_hotspots", id_field="cluster_id", feature_ids=["0"], **params
+    )
+    assert _layer_instruction(0, ref).status == "unsupported"
+    response = TestClient(app).post("/workspace/features", json=ref.model_dump())
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("params", [
+    {"eps": 0}, {"eps": float("inf")}, {"min_samples": 0}, {"min_samples": True},
+    {"min_samples": 1.5}, {"distance_m": -1}, {"distance_m": "125"},
+])
+def test_spatial_invalid_parameter_types_and_ranges(params):
+    from pydantic import ValidationError
+    from rubbleloop.mcp_server.schemas import SpatialFeatureReference
+
+    with pytest.raises(ValidationError):
+        SpatialFeatureReference(
+            layer_name="debris_hotspots", id_field="cluster_id", feature_ids=["0"], **params
+        )

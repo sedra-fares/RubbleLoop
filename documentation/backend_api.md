@@ -524,11 +524,10 @@ Derived selectors:
 The final row uses the canonical composite ID emitted by the existing
 population-near-debris GeoJSON producer. For derived selectors, the
 parameters must match the original analysis; the API cannot prove that a
-manual client supplied the original parameters. The current assistant
-reference model has no parameter or snapshot handle, so automatic delivery
-of parameter-dependent results remains unsupported until the upstream
-contract carries this context. Never fall back to default parameters for
-an assistant cluster ID.
+manual client supplied the original parameters. MCP-008 carries the original
+`eps` and `min_samples` for hotspot references or `distance_m` for population
+buffers. Forward these fields unchanged on every page. Missing required
+parameters remain unsupported. There is no dataset snapshot handle.
 
 Unknown layers return 404, invalid identifiers/parameters 422, missing
 datasets 503, and processing or ambiguous source identifiers 500. An empty

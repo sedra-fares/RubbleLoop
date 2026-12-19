@@ -16,7 +16,7 @@ LLM response already carries:
 - `analysis_coverage`: completeness/partial/unavailable information, when known.
 
 An area is `{area_type, area_code, name}`. A layer reference is
-`{layer_name, id_field, feature_ids: [string, ...]}`, NOT just a layer string.
+`{layer_name, id_field, feature_ids: [string, ...]}`, with optional analysis fields `eps`, `min_samples` and `distance_m`.
 A metric is `{label, value, unit}`; unknown numbers are null.
 
 A new optional `workspace` object provides **delivery instructions only**:
@@ -36,7 +36,9 @@ aggregate visualization for display, never add their metrics together.
 A successful ordinary conversation or clarification has workspace null.
 A partial result may have only some analyses or usable delivery instructions.
 An unsupported instruction does not invalidate a grounded text answer.
-Ready geometry delivery is supported for registered raw references, fixed residential priority and the precomputed residential population layer; check the source/parameters documented in backend_api.md.
+Ready geometry delivery supports registered raw references, residential
+priority, precomputed residential population, DBSCAN hotspots and population
+buffers. See `backend_api.md` for source and parameter requirements.
 A ready instruction means the reference is supported, not that the dataset
 has already been loaded or that a match is guaranteed.
 
@@ -44,7 +46,7 @@ has already been loaded or that a match is guaranteed.
 
 - Area instruction: GET `/areas/geometry?area_type=...&area_code=...`.
 - Layer instruction: POST `/workspace/features` with the referenced
-  `layer_name`, `id_field` and `feature_ids`, plus optional `limit` and
+  `layer_name`, `id_field`, `feature_ids`, all provided analysis fields and optional `limit` and
   `offset`. Only registered layer/identifier combinations are accepted.
 - GET `/layers/{layer_name}/features` remains the manual geographic/bbox
   exploration API, with its existing pagination and limits.
