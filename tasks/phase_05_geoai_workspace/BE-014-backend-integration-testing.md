@@ -14,7 +14,7 @@ Run the corresponding backend workspace tests and record actual results before m
 
 ## Pull request
 
-Pending — add the actual PR link after creation.
+[#72](https://github.com/sedra-fares/RubbleLoop/pull/72)
 
 ## Validation evidence on the supplied repository snapshot
 
