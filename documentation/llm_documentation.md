@@ -1,5 +1,7 @@
 # RubbleLoop LLM Documentation
 
+> Historical task sections describe their original implementation milestones. For the current merged contracts and outstanding integration work, see the [frontend integration handover](geoai_frontend_handover.md) and the later MCP-008, MCP-009 and LLM-010 sections.
+
 ## 1. Overview
 
 The RubbleLoop LLM layer provides the foundation for natural-language interaction with the spatial decision support system for debris management and reconstruction planning in Gaza.
@@ -895,7 +897,7 @@ The targeted assistant schema and service test suite passed all 172 tests.
 
 All new spatial test fixtures use synthetic data.
 
-### Current Limitations
+### Historical limitations at this task milestone
 
 - Live spatial metadata population depends on MCP-008 and MCP-009.
 - Visualization currently uses current-turn tool results only.
@@ -1299,7 +1301,7 @@ They remain unchanged and should be executed by GitHub CI.
 
 Implementation, bilingual routing coverage, documentation,
 and local repository-wide regression testing completed.
-Pull request review, CI validation, and merge are pending.
+These task implementations were subsequently merged. See the current integration handover for remaining system verification.
 
 ## LLM-008 — Multiple Analysis Results
 
@@ -1533,7 +1535,7 @@ Further spatial output integration, visualization metadata, and end-to-end evalu
 
 Implementation, automated testing, bilingual comparison testing, documentation, and local repository-wide regression testing completed within the documented scope.
 
-Pull request review, CI validation, and merge are pending.
+These task implementations were subsequently merged. See the current integration handover for remaining system verification.
 
 ## MCP-009 display profiles
 

@@ -444,7 +444,7 @@ without consuming Gemini API quota.
 ## Phase 5 AI Spatial Workspace API (BE-006–BE-014)
 
 See [workspace API contract](workspace_api_contract.md) for the additive
-contract, integration responsibilities and pending decisions. Existing
+contract and integration responsibilities. Existing
 endpoints and assistant request/session semantics remain available.
 
 | Method | Endpoint | Purpose |
@@ -475,8 +475,7 @@ endpoints and assistant request/session semantics remain available.
 
 Synthetic examples in `tests/fixtures/backend_workspace_responses.json`
 are complete validated HTTP response shapes. They must not be shown as true
-dataset values. The earlier illustrative geoai_responses.json remains
-unchanged until INT-001 team alignment.
+dataset values. The GeoAI fixture collection is also validated against the current response and delivery models. Both collections use synthetic values.
 
 ### Exact geometry selection
 

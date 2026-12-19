@@ -1,136 +1,1091 @@
-
 {
-  "description": "Synthetic GeoAI responses for frontend development only.",
+  "description": "Synthetic response fixtures. All identifiers and values are fictional.",
   "mock": true,
   "scenarios": {
+    "conversation": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": null,
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": null
+    },
+    "clarification": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": false,
+        "requires_clarification": true,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": null,
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": null
+    },
     "debris": {
       "success": true,
-      "answer": "The estimated debris quantity in the selected locality is 125,000 tonnes.",
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [
+        "get_debris_by_area"
+      ],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
       "visualization": {
+        "map_profiles": [
+          {
+            "scope": "referenced_areas",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "area_bbox"
+          },
+          {
+            "layer_index": 0,
+            "label": "UNEP debris cells",
+            "origin": "raw",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "debris_0725",
+                "meaning": "July 2025 debris estimate",
+                "kind": "continuous",
+                "unit": "metric tonnes"
+              }
+            ]
+          }
+        ],
         "areas": [
           {
             "area_type": "locality",
-            "area_code": "MOCK_001",
-            "name": "Jabalia"
+            "area_code": "MOCK_1",
+            "name": "Synthetic locality MOCK_1"
           }
         ],
-        "layers": ["unep_debris_gaza"],
+        "layers": [
+          {
+            "layer_name": "unep_debris_gaza",
+            "id_field": "fid",
+            "feature_ids": [
+              "11",
+              "21"
+            ]
+          }
+        ],
         "metrics": [
           {
             "label": "Estimated debris",
             "value": 125000,
-            "unit": "tonnes"
+            "unit": "metric tonnes"
           }
         ],
-        "charts": [],
-        "map_action": "focus_areas",
-        "limitations": ["Synthetic data for testing only."]
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities",
+              "unep"
+            ]
+          }
+        ]
       }
     },
     "hotspots": {
       "success": true,
-      "answer": "Three debris hotspots were identified.",
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [
+        "get_debris_clusters"
+      ],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
       "visualization": {
+        "map_profiles": [
+          {
+            "layer_index": 0,
+            "label": "DBSCAN hotspots",
+            "origin": "derived",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "cell_count",
+                "meaning": "Cluster cells",
+                "kind": "integer",
+                "unit": "cells"
+              },
+              {
+                "field": "total_debris_tonnes",
+                "meaning": "Known debris total",
+                "kind": "continuous",
+                "unit": "metric tonnes"
+              }
+            ]
+          }
+        ],
         "areas": [],
-        "layers": ["unep_debris_gaza"],
+        "layers": [
+          {
+            "layer_name": "debris_hotspots",
+            "id_field": "cluster_id",
+            "feature_ids": [
+              "0"
+            ],
+            "eps": 250.0,
+            "min_samples": 5
+          }
+        ],
         "metrics": [
           {
-            "label": "Debris hotspots",
-            "value": 3,
+            "label": "Clusters",
+            "value": 1,
             "unit": "clusters"
           }
         ],
-        "charts": [],
-        "map_action": "show_layers",
-        "limitations": ["Synthetic data for testing only."]
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "unep"
+            ]
+          }
+        ]
       }
     },
     "priority": {
       "success": true,
-      "answer": "The selected residential area has a relative reconstruction priority score of 85.",
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [
+        "get_priority_ranking"
+      ],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
       "visualization": {
+        "map_profiles": [
+          {
+            "layer_index": 0,
+            "label": "Residential priority",
+            "origin": "derived",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "final_priority_score",
+                "meaning": "Relative priority",
+                "kind": "continuous",
+                "unit": "score",
+                "scale": "0-100"
+              },
+              {
+                "field": "priority_rank",
+                "meaning": "Priority rank",
+                "kind": "integer",
+                "unit": "rank"
+              }
+            ]
+          }
+        ],
         "areas": [],
-        "layers": ["residential_areas_gaza"],
+        "layers": [
+          {
+            "layer_name": "residential_priority",
+            "id_field": "osm_id",
+            "feature_ids": [
+              "MOCK_1"
+            ]
+          }
+        ],
         "metrics": [
           {
             "label": "Priority score",
             "value": 85,
-            "unit": "score out of 100"
+            "unit": "score"
           }
         ],
-        "charts": [],
-        "map_action": "show_layers",
         "limitations": [
-          "Priority scores are relative indicators.",
-          "Synthetic data for testing only."
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "osm",
+              "unep",
+              "unosat_buildings",
+              "worldpop"
+            ]
+          }
         ]
       }
     },
     "comparison": {
       "success": true,
-      "answer": "The two selected localities have different estimated debris quantities.",
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
       "visualization": {
+        "map_profiles": [
+          {
+            "scope": "referenced_areas",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "area_bbox"
+          }
+        ],
         "areas": [
           {
             "area_type": "locality",
-            "area_code": "MOCK_001",
-            "name": "Jabalia"
+            "area_code": "MOCK_1",
+            "name": "Synthetic locality MOCK_1"
           },
           {
             "area_type": "locality",
-            "area_code": "MOCK_002",
-            "name": "Beit Lahia"
+            "area_code": "MOCK_2",
+            "name": "Synthetic locality MOCK_2"
           }
         ],
-        "layers": ["unep_debris_gaza"],
+        "layers": [],
         "metrics": [],
-        "charts": [
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
           {
-            "type": "bar",
-            "title": "Debris comparison",
-            "unit": "tonnes",
-            "data": [
+            "analysis_id": null,
+            "areas": [
               {
-                "label": "Jabalia",
-                "value": 125000
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
               },
               {
-                "label": "Beit Lahia",
-                "value": 90000
+                "reference_index": 1,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities"
+            ]
+          }
+        ]
+      }
+    },
+    "multiple_analyses": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": null,
+      "analyses": [
+        {
+          "analysis_id": "synthetic-a",
+          "map_profiles": [
+            {
+              "layer_index": 0,
+              "label": "UNEP debris cells",
+              "origin": "raw",
+              "geometry_types": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "crs": "EPSG:4326",
+              "extent_source": "feature_page_bounds",
+              "scope": "returned_features",
+              "attributes": [
+                {
+                  "field": "debris_0725",
+                  "meaning": "July 2025 debris estimate",
+                  "kind": "continuous",
+                  "unit": "metric tonnes"
+                }
+              ]
+            }
+          ],
+          "tool_name": "get_debris_by_area",
+          "status": "available",
+          "areas": [
+            {
+              "area_type": "locality",
+              "area_code": "MOCK_1",
+              "name": "Synthetic locality MOCK_1"
+            }
+          ],
+          "metrics": [
+            {
+              "label": "Estimated debris",
+              "value": 125000,
+              "unit": "metric tonnes"
+            }
+          ],
+          "layers": [
+            {
+              "layer_name": "unep_debris_gaza",
+              "id_field": "fid",
+              "feature_ids": [
+                "11",
+                "21"
+              ]
+            }
+          ],
+          "limitations": [
+            "Synthetic only."
+          ]
+        },
+        {
+          "analysis_id": "synthetic-b",
+          "map_profiles": [
+            {
+              "layer_index": 0,
+              "label": "DBSCAN hotspots",
+              "origin": "derived",
+              "geometry_types": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "crs": "EPSG:4326",
+              "extent_source": "feature_page_bounds",
+              "scope": "returned_features",
+              "attributes": [
+                {
+                  "field": "cell_count",
+                  "meaning": "Cluster cells",
+                  "kind": "integer",
+                  "unit": "cells"
+                },
+                {
+                  "field": "total_debris_tonnes",
+                  "meaning": "Known debris total",
+                  "kind": "continuous",
+                  "unit": "metric tonnes"
+                }
+              ]
+            }
+          ],
+          "tool_name": "get_debris_clusters",
+          "status": "available",
+          "areas": [
+            {
+              "area_type": "locality",
+              "area_code": "MOCK_2",
+              "name": "Synthetic locality MOCK_2"
+            }
+          ],
+          "metrics": [
+            {
+              "label": "Clusters",
+              "value": 1,
+              "unit": "clusters"
+            }
+          ],
+          "layers": [
+            {
+              "layer_name": "debris_hotspots",
+              "id_field": "cluster_id",
+              "feature_ids": [
+                "0"
+              ],
+              "eps": 250.0,
+              "min_samples": 5
+            }
+          ],
+          "limitations": [
+            "Synthetic only."
+          ]
+        }
+      ],
+      "analysis_coverage": {
+        "status": "partial",
+        "covered_requirements": [
+          "debris"
+        ],
+        "missing_requirements": [
+          "roads"
+        ]
+      },
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": "synthetic-a",
+            "areas": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities",
+              "unep"
+            ]
+          },
+          {
+            "analysis_id": "synthetic-b",
+            "areas": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities",
+              "unep"
+            ]
+          }
+        ]
+      }
+    },
+    "partial_coverage": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": null,
+      "analyses": [
+        {
+          "analysis_id": "synthetic-a",
+          "map_profiles": [
+            {
+              "layer_index": 0,
+              "label": "UNEP debris cells",
+              "origin": "raw",
+              "geometry_types": [
+                "Polygon",
+                "MultiPolygon"
+              ],
+              "crs": "EPSG:4326",
+              "extent_source": "feature_page_bounds",
+              "scope": "returned_features",
+              "attributes": [
+                {
+                  "field": "debris_0725",
+                  "meaning": "July 2025 debris estimate",
+                  "kind": "continuous",
+                  "unit": "metric tonnes"
+                }
+              ]
+            }
+          ],
+          "tool_name": "get_debris_by_area",
+          "status": "available",
+          "areas": [
+            {
+              "area_type": "locality",
+              "area_code": "MOCK_1",
+              "name": "Synthetic locality MOCK_1"
+            }
+          ],
+          "metrics": [
+            {
+              "label": "Estimated debris",
+              "value": 125000,
+              "unit": "metric tonnes"
+            }
+          ],
+          "layers": [
+            {
+              "layer_name": "unep_debris_gaza",
+              "id_field": "fid",
+              "feature_ids": [
+                "11",
+                "21"
+              ]
+            }
+          ],
+          "limitations": [
+            "Synthetic only."
+          ]
+        },
+        {
+          "analysis_id": "synthetic-c",
+          "tool_name": "get_road_damage",
+          "status": "unavailable",
+          "areas": [],
+          "metrics": [],
+          "layers": [],
+          "limitations": [
+            "Synthetic unavailable."
+          ]
+        }
+      ],
+      "analysis_coverage": {
+        "status": "partial",
+        "covered_requirements": [
+          "debris"
+        ],
+        "missing_requirements": [
+          "roads"
+        ]
+      },
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": "synthetic-a",
+            "areas": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities",
+              "unep"
+            ]
+          }
+        ]
+      }
+    },
+    "unsupported_geometry": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": {
+        "map_profiles": [
+          {
+            "layer_index": 0,
+            "label": "DBSCAN hotspots",
+            "origin": "derived",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "cell_count",
+                "meaning": "Cluster cells",
+                "kind": "integer",
+                "unit": "cells"
+              },
+              {
+                "field": "total_debris_tonnes",
+                "meaning": "Known debris total",
+                "kind": "continuous",
+                "unit": "metric tonnes"
               }
             ]
           }
         ],
-        "map_action": "focus_areas",
-        "limitations": ["Synthetic data for testing only."]
+        "areas": [],
+        "layers": [
+          {
+            "layer_name": "debris_hotspots",
+            "id_field": "cluster_id",
+            "feature_ids": [
+              "0"
+            ]
+          }
+        ],
+        "metrics": [],
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "unsupported",
+                "endpoint": null,
+                "method": null,
+                "reason": "The exact analysis parameters are required for derived geometry."
+              }
+            ],
+            "map_action": "none",
+            "source_ids": [
+              "unep"
+            ]
+          }
+        ]
       }
     },
-    "conversation": {
-      "success": true,
-      "answer": "Hello! How can I help you explore reconstruction data?",
-      "visualization": null
-    },
-    "clarification": {
-      "success": true,
-      "answer": "Which locality or neighborhood would you like to analyze?",
-      "validation": {
-        "requires_clarification": true
+    "unavailable_dataset": {
+      "success": false,
+      "session_id": null,
+      "answer": null,
+      "model": null,
+      "provider": null,
+      "tools_used": [],
+      "rounds": 0,
+      "validation": null,
+      "error": {
+        "code": "service_unavailable",
+        "message": "Synthetic dataset unavailable.",
+        "retryable": true
       },
-      "visualization": null
+      "visualization": null,
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": null
+    },
+    "parameter_dependent": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": {
+        "map_profiles": [
+          {
+            "layer_index": 0,
+            "label": "Population in dissolved debris buffer",
+            "origin": "derived",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "estimated_population",
+                "meaning": "Modeled population (pixel center)",
+                "kind": "continuous",
+                "unit": "people"
+              },
+              {
+                "field": "buffered_area_km2",
+                "meaning": "Dissolved buffer area",
+                "kind": "continuous",
+                "unit": "km2"
+              }
+            ]
+          }
+        ],
+        "areas": [],
+        "layers": [
+          {
+            "layer_name": "population_near_debris_exposure",
+            "id_field": "feature_id",
+            "feature_ids": [
+              "[\"unep_debris_gaza\",125.0]"
+            ],
+            "distance_m": 125.0
+          }
+        ],
+        "metrics": [],
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "unep",
+              "worldpop"
+            ]
+          }
+        ]
+      }
     },
     "empty": {
       "success": true,
-      "answer": "No matching analysis results were found.",
-      "visualization": null
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": null,
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": null
     },
     "error": {
       "success": false,
+      "session_id": null,
       "answer": null,
-      "visualization": null,
+      "model": null,
+      "provider": null,
+      "tools_used": [],
+      "rounds": 0,
+      "validation": null,
       "error": {
         "code": "service_unavailable",
-        "message": "The requested service is currently unavailable.",
+        "message": "Synthetic unavailable dataset or service.",
         "retryable": true
+      },
+      "visualization": null,
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": null
+    },
+    "missing_and_zero": {
+      "success": true,
+      "session_id": "MOCK_SESSION",
+      "answer": "Synthetic example, not a real result.",
+      "model": "mock",
+      "provider": "mock",
+      "tools_used": [
+        "get_debris_by_area"
+      ],
+      "rounds": 1,
+      "validation": {
+        "is_valid": true,
+        "has_evidence": true,
+        "requires_clarification": false,
+        "warnings": []
+      },
+      "error": null,
+      "visualization": {
+        "map_profiles": [
+          {
+            "scope": "referenced_areas",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "area_bbox"
+          },
+          {
+            "layer_index": 0,
+            "label": "UNEP debris cells",
+            "origin": "raw",
+            "geometry_types": [
+              "Polygon",
+              "MultiPolygon"
+            ],
+            "crs": "EPSG:4326",
+            "extent_source": "feature_page_bounds",
+            "scope": "returned_features",
+            "attributes": [
+              {
+                "field": "debris_0725",
+                "meaning": "July 2025 debris estimate",
+                "kind": "continuous",
+                "unit": "metric tonnes"
+              }
+            ]
+          }
+        ],
+        "areas": [
+          {
+            "area_type": "locality",
+            "area_code": "MOCK_1",
+            "name": "Synthetic locality MOCK_1"
+          }
+        ],
+        "layers": [
+          {
+            "layer_name": "unep_debris_gaza",
+            "id_field": "fid",
+            "feature_ids": [
+              "11",
+              "21"
+            ]
+          }
+        ],
+        "metrics": [
+          {
+            "label": "Known synthetic cells",
+            "value": 0,
+            "unit": "cells"
+          },
+          {
+            "label": "Unknown synthetic estimate",
+            "value": null,
+            "unit": "metric tonnes"
+          }
+        ],
+        "limitations": [
+          "Synthetic values only."
+        ]
+      },
+      "analyses": [],
+      "analysis_coverage": null,
+      "workspace": {
+        "schema_version": "1.0",
+        "groups": [
+          {
+            "analysis_id": null,
+            "areas": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/areas/geometry",
+                "method": "GET",
+                "reason": null
+              }
+            ],
+            "layers": [
+              {
+                "reference_index": 0,
+                "status": "ready",
+                "endpoint": "/workspace/features",
+                "method": "POST",
+                "reason": null
+              }
+            ],
+            "map_action": "focus_results",
+            "source_ids": [
+              "pcbs_localities",
+              "unep"
+            ]
+          }
+        ]
       }
     }
   }

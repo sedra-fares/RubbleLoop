@@ -1,5 +1,7 @@
 # RubbleLoop Frontend
 
+> For the merged Phase 5 assistant and workspace interfaces, use the [frontend integration handover](geoai_frontend_handover.md). This guide describes the frontend already on main and does not certify the separate frontend development branch.
+
 ## Overview
 
 The RubbleLoop frontend uses Streamlit as the presentation
