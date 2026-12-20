@@ -140,6 +140,27 @@ def show_chat(client, connected, conversation, mode_key, result_available):
             st.rerun()
 
 
+def record_display(row):
+    """Format for display only, retaining source precision and identifiers in the response."""
+    headings = {
+        "osm_id": "OSM ID", "area_km2": "Area (km\u00b2)", "fclass": "Feature class",
+        "estimated_population": "Pixel-center estimate (people)",
+        "all_touched_estimated_population": "All-touched estimate (people)",
+        "percentage": "Share (%)",
+    }
+    display = {}
+    for key, value in row.items():
+        if key == "_analysis_id":
+            continue
+        if type(value) is float:
+            if 0 < abs(value) < 0.0001:
+                value = f"{value:.3g}"
+            else:
+                value = f"{value:,.4f}".rstrip("0").rstrip(".")
+        display[headings.get(key, key.replace("_", " ").capitalize())] = value
+    return display
+
+
 def results_panel(metrics, rows, mode, view, visualization, tools, ready, details, groups, coverage, sources=()):
     priority = mode == PRIORITIES or (bool(rows) and "Priority score" in rows[0])
     with st.container(key="rl_results"):
@@ -157,9 +178,21 @@ def results_panel(metrics, rows, mode, view, visualization, tools, ready, detail
             )
         for warning in view.warnings:
             st.caption(warning)
+        labels = {g["id"]: group_label(g) for g in groups}
+        if "get_debris_statistics" in tools:
+            st.caption("Debris statistics summarize grid cells. This analysis returns no map layer.")
+        metric_sections = {}
+        for item in visualization.get("metrics", []):
+            metric_sections.setdefault(item.get("_analysis_id"), []).append(
+                ("chart", item["label"], item["value"], item["unit"])
+            )
         tabs = st.tabs(["Statistics", "Charts", "Priority ranking" if priority else "Feature details", "Sources"])
         with tabs[0]:
-            if metrics:
+            if metrics and len(metric_sections) > 1:
+                for key, cards in metric_sections.items():
+                    st.caption(labels.get(key, key))
+                    st.html(metric_cards(cards))
+            elif metrics:
                 st.html(metric_cards(metrics))
             else:
                 if mode == EXPLORE:
@@ -191,13 +224,20 @@ def results_panel(metrics, rows, mode, view, visualization, tools, ready, detail
                         ).append(metric)
                 charts_shown = False
                 for (comparison_group, unit), group_metrics in chart_groups.items():
+                    residential = comparison_group in {
+                        "population_by_residential_area", "exposed_building_sites_by_residential_area"
+                    }
+                    building = comparison_group == "building_damage_records_by_category"
+                    axis = "Residential Area" if residential else "Category" if building else "Measure"
+                    value = unit.capitalize() if residential or building else "Value"
                     data = [
-                        {"Measure": metric["label"], "Value": metric["value"]}
+                        {axis: metric["label"].split(" - ", 1)[-1] if residential or building else metric["label"],
+                         value: metric["value"]}
                         for metric in group_metrics
                     ]
                     if len(data) >= 2:
                         st.caption(f"{comparison_group.replace('_', ' ').capitalize()} · {unit}")
-                        show_chart(data, "Measure", "Value")
+                        show_chart(data, axis, value)
                         charts_shown = True
                 if not charts_shown:
                     st.info("No comparable same-meaning measurements are available.")
@@ -216,22 +256,20 @@ def results_panel(metrics, rows, mode, view, visualization, tools, ready, detail
             if details:
                 st.caption(details["label"])
                 st.html(results_table(details["criteria"], "Selected analysis details"))
-            analysis_rows = []
+            sections = {}
             for row in visualization.get("records", []):
-                analysis_id = row.get("_analysis_id")
-                detail = {
-                    key: value for key, value in row.items()
-                    if key != "_analysis_id"
-                }
-                if isinstance(analysis_id, str):
-                    detail = {"Analysis": analysis_id, **detail}
-                analysis_rows.append(detail)
-            display_rows = rows or analysis_rows or view.rows
+                sections.setdefault(row.get("_analysis_id"), []).append(record_display(row))
+            display_rows = rows or ([] if sections else view.rows)
             if display_rows:
                 st.html(results_table(display_rows, "Priority ranking" if priority else "Feature details"))
+            elif sections:
+                for key, section in sections.items():
+                    if key:
+                        st.caption(labels.get(key, key))
+                    st.html(results_table(section, labels.get(key, key or "Feature details")))
             if mode == EXPLORE:
                 st.caption("Select a feature on the map to inspect its attributes. Intersecting features retain their original geometry.")
-            if not (display_rows or view.warnings or groups):
+            if not (display_rows or sections or view.warnings or groups):
                 st.info("No feature details are available.")
         with tabs[3]:
             for source in sources:

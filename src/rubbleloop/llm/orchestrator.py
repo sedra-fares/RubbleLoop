@@ -23,6 +23,8 @@ from rubbleloop.llm.spatial_routing import (
     is_factory_siting_request,
     is_facility_debris_proximity_request,
     facility_proximity_answer,
+    needs_strip_road_comparison,
+    road_comparison_answer,
     should_apply_spatial_routing_fallback,
     build_historical_reuse_guidance,
 )
@@ -71,6 +73,7 @@ from rubbleloop.llm.multiple_analysis import (
     collect_analysis_results,
     evaluate_analysis_coverage,
     scope_analysis_requirements,
+    strip_exposure_summary,
 )
 from rubbleloop.llm.priority_guard import enforce_priority_scope
 from rubbleloop.llm.neighborhood_ranking import ranking_locality, rank_in_locality
@@ -419,6 +422,13 @@ class RubbleLoopOrchestrator:
                 "execute the corresponding tool again at that scope. "
                 "Previous output is historical and cannot cover a new top-N selection."
             )
+        road_comparison = needs_strip_road_comparison(question)
+        if road_comparison:
+            system_instruction += (
+                "\nUse find_nearby_features with target_layer unosat_roads_gaza for debris proximity "
+                "and get_road_damage separately for the full road inventory. Use the tools' default "
+                "radii. Never apply inventory lengths or types to the debris matches."
+            )
         if "population exposure" in question.casefold() and "residential" in question.casefold():
             system_instruction += (
                 "\nResidential population exposure requires get_population_exposure. "
@@ -515,6 +525,20 @@ class RubbleLoopOrchestrator:
                         response = replace(response, tool_calls=(required_call,))
                         supplemental_execution = True
 
+                    elif (road_comparison and not geographic_blocked
+                          and round_number < self.max_rounds):
+                        missing = []
+                        if "find_nearby_features" in registry and not any(
+                            c.name == "find_nearby_features" and c.arguments.get("target_layer") == "unosat_roads_gaza"
+                            for c in executed_calls
+                        ):
+                            missing.append(ToolCall("find_nearby_features", {"target_layer": "unosat_roads_gaza"}))
+                        if "get_road_damage" in registry and "get_road_damage" not in attempted:
+                            missing.append(ToolCall("get_road_damage", {}))
+                        if missing and len(executed_calls) + len(missing) <= self.max_tool_calls:
+                            response = replace(response, tool_calls=tuple(missing))
+                            supplemental_execution = True
+
                 # Preserve original model content, including
                 # provider-specific function-call metadata.
                 contents.append(raw_content)
@@ -604,6 +628,9 @@ class RubbleLoopOrchestrator:
                             question,
                             grounded_answer,
                         )
+                    elif (road_comparison and not routing_rejected
+                          and not geographic_blocked and not location_not_found):
+                        grounded_answer = road_comparison_answer(current_results) or grounded_answer
                     elif is_facility_debris_proximity_request(question):
                         facility_result = next(
                             (
@@ -619,6 +646,13 @@ class RubbleLoopOrchestrator:
                                 question,
                                 facility_result,
                             )
+
+                    elif (
+                        analysis_coverage.status == "complete"
+                        and not geographic_blocked and not location_not_found and not routing_rejected
+                        and {"debris", "buildings", "population"} <= set(analysis_coverage.covered_requirements)
+                    ):
+                        grounded_answer = strip_exposure_summary(question, analyses) or grounded_answer
 
                     validation = validate_response(
                         answer=grounded_answer,

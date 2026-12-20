@@ -1,6 +1,7 @@
 """Individual analysis results and evidence provenance."""
 
 import re
+from math import fsum, isfinite
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -16,6 +17,7 @@ from rubbleloop.llm.spatial_routing import (
     detect_spatial_intents,
     get_analysis_intents,
     is_facility_debris_proximity_request,
+    needs_strip_road_comparison,
     is_factory_siting_request,
     requires_spatial_data,
 )
@@ -361,6 +363,12 @@ def build_analysis_requirements(
     # Compound spatial intents require specialized handling.
     # Do not incorrectly treat their components as independent
     # analysis requirements.
+    if needs_strip_road_comparison(question):
+        return (
+            AnalysisRequirement("road_proximity", frozenset({"find_nearby_features"}),
+                                allowed_layers=INTENT_ALLOWED_LAYERS["roads"]),
+            AnalysisRequirement("road_assessment", frozenset({"get_road_damage"})),
+        )
     if "proximity" in intents:
         if (
             "clusters" not in intents
@@ -484,3 +492,65 @@ def scope_analysis_requirements(
         )
         for area in areas
     )
+
+
+def strip_exposure_summary(question: str, analyses: tuple[AnalysisResult, ...]) -> str | None:
+    """Compute both population methods over exactly the same returned zones."""
+    if detect_language(question) != "en" or not explicitly_strip_wide(question):
+        return None
+    data = {a.tool_name: a.result for a in analyses}
+    required = {"get_debris_statistics", "get_building_damage", "get_population_exposure"}
+    if (len(data) != len(analyses) or not required <= data.keys()
+            or data.keys() - required - {"get_residential_exposure"}
+            or any(a.status != "available" or a.area or not a.result for a in analyses)):
+        return None
+    debris = data["get_debris_statistics"]
+    buildings = data["get_building_damage"]
+    population = data["get_population_exposure"]
+    residential = data.get("get_residential_exposure")
+    rows = population.get("results")
+    if (buildings.get("area_name") or population.get("osm_id")
+            or not isinstance(rows, list) or not rows or len(rows) != population.get("returned_areas")):
+        return None
+
+    def numeric(value):
+        return type(value) in (float, int) and isfinite(value) and value >= 0
+
+    total = debris.get("total_known_debris_tonnes")
+    mean = debris.get("mean_debris_tonnes")
+    sites = buildings.get("selected_feature_count")
+    if not all(map(numeric, (total, mean, sites))):
+        return None
+    methods = ("estimated_population", "all_touched_estimated_population")
+    if any(not isinstance(row, dict) or not numeric(row.get(key)) for row in rows for key in methods):
+        return None
+    center, touched = (fsum(row[key] for row in rows) for key in methods)
+    sections = [
+        f"**Gaza Strip debris (UNEP)**\n\n{total:,.2f} metric tonnes in known cells, "
+        f"averaging {mean:,.2f} tonnes per known cell. Missing estimates are excluded.",
+        f"**Building damage (UNOSAT)**\n\n{sites:,} recorded assessment sites. "
+        "This count does not establish the percentage of all buildings damaged.",
+    ]
+    metadata = buildings.get("spatial_metadata")
+    if isinstance(metadata, dict):
+        sections.extend(note for note in (metadata.get("limitations") or [])
+                        if isinstance(note, str) and "subset" in note.lower())
+    if residential:
+        areas = residential.get("results")
+        if (residential.get("osm_id") or not isinstance(areas, list) or not areas
+                or any(not isinstance(r, dict) or not numeric(r.get("exposed_site_count")) for r in areas)):
+            return None
+        peak = max(r["exposed_site_count"] for r in areas)
+        sections.append(
+            f"**Residential building exposure (OSM and UNOSAT)**\n\nAcross {len(areas)} returned "
+            f"zones the largest count was {peak:,} assessment sites in one zone. "
+            "This measures recorded building exposure, not proximity to debris."
+        )
+    sections.append(
+        f"**Residential population (WorldPop and OSM)**\n\nAcross the {len(rows)} returned mapped "
+        f"zones, pixel-center estimates sum to {center:,.2f} people. Including every touched "
+        f"pixel gives an alternative all-touched estimate of {touched:,.2f} people. "
+        "Do not add these methods together. Zones can overlap. These modeled sums do not "
+        "represent the entire Gaza population or current observed counts."
+    )
+    return "\n\n".join(sections)

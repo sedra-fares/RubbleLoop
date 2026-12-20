@@ -507,5 +507,12 @@ def build_workspace_map(base_url, connected, labels, visualization, tools,
     if layer_title and not priority_features and not hotspots:
         source = next((SOURCES[layer] for layer in view.layers if layer in SOURCES and layer not in (BOUNDARY, "areas")), source)
     subtitle = f"{source[0]} · {source[1]}" if source else "Spatial data explorer"
+    if exact and "residential_population_exposure" in view.layers:
+        title = "Residential population"
+        publishers = ["WorldPop", "OpenStreetMap"]
+        if "unosat_buildings_gaza" in view.layers:
+            title = "Building damage and residential population"
+            publishers.insert(0, "UNOSAT")
+        subtitle = " \u00b7 ".join(publishers)
     MapFurniture(title, subtitle, bounds, legends, viewport).add_to(map_object)
     return view

@@ -2613,3 +2613,39 @@ def test_orchestrator_multiple_analysis_types(
     assert result.analysis_coverage.status == expected_status
 
     assert client.call_tool.call_count == 2
+
+
+
+def test_strip_road_exposure_recovers_missing_calls_and_separates_distances(setup):
+    assistant, provider, client, _ = setup
+    question = (
+        "Analyze road exposure to debris across the Gaza Strip. Report the number and total "
+        "length of affected road segments, provide a breakdown by road type, explain the "
+        "methodology and limitations, and show the supported results on the map."
+    )
+    client.list_tools.return_value = MCP_TOOLS + [
+        {"name": "find_nearby_features", "description": "Proximity",
+         "inputSchema": {"type": "object", "properties": {"target_layer": {"type": "string"}},
+                         "required": ["target_layer"]}},
+        {"name": "get_road_damage", "description": "Roads",
+         "inputSchema": {"type": "object", "properties": {}}},
+    ]
+    provider.generate_with_tools.side_effect = [
+        model_response(text="No data."), model_response(text="All roads are affected."),
+    ]
+    client.call_tool.side_effect = [
+        {"target_layer": "unosat_roads_gaza", "source_layer": "unep_debris_gaza",
+         "distance_m": 500, "matched_features": 3, "returned_features": 2},
+        {"distance_m": 100, "length_unit": "metres", "total_road_segments": 10,
+         "total_road_length_m": 1234.56, "by_road_type": [
+             {"road_type": "primary", "road_count": 10, "total_length_m": 1234.56},
+         ]},
+    ]
+    result = asyncio.run(assistant.ask(question))
+    assert result.analysis_coverage.status == "complete"
+    assert result.validation.has_evidence
+    assert [c.name for c in result.tool_calls] == ["find_nearby_features", "get_road_damage"]
+    assert "500 m" in result.answer and "3 road segments" in result.answer
+    assert "100 m" in result.answer and "| primary | 10 | 1,234.56 |" in result.answer
+    assert "All roads are affected" not in result.answer
+    assert "does not calculate total length" in result.answer
