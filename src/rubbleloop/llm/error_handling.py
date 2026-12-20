@@ -86,6 +86,10 @@ def build_assistant_error(
 def classify_exception(exc: Exception) -> str:
     """Map internal exceptions to safe assistant error codes."""
 
+    if isinstance(exc, ExceptionGroup):
+        codes = {classify_exception(child) for child in exc.exceptions}
+        return codes.pop() if len(codes) == 1 else "internal_error"
+
     if isinstance(exc, TimeoutError):
         return "timeout"
 

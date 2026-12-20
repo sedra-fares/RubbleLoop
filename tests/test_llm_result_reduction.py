@@ -119,6 +119,29 @@ def test_default_record_limit():
     assert reduced.result["llm_records_truncated"] is True
 
 
+def test_large_feature_references_are_reduced_only_for_llm_view():
+    original = make_result({
+        "spatial_metadata": {
+            "feature_refs": [
+                {
+                    "layer_name": "road_damage_proximity",
+                    "feature_ids": [str(index) for index in range(5000)],
+                }
+            ],
+            "map_profiles": [],
+        },
+    })
+
+    reduced = reduce_tool_result(original)
+
+    assert len(reduced.result["spatial_metadata"]["feature_refs"][0]["feature_ids"]) == 20
+    assert len(original.result["spatial_metadata"]["feature_refs"][0]["feature_ids"]) == 5000
+    assert any(
+        "Only 20 of 5000 spatial feature identifiers" in note
+        for note in reduced.result["llm_reduction_notes"]
+    )
+
+
 def test_custom_record_limit():
     original = make_result({
         "results": list(range(30)),

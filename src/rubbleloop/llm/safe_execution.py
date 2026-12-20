@@ -66,10 +66,21 @@ async def safe_ask(
         )
 
     except Exception as exc:
+        # MCP/AnyIO wraps exceptions raised inside its asynchronous context.
+        leaves = [exc]
+        while any(isinstance(error, ExceptionGroup) for error in leaves):
+            leaves = [child for error in leaves
+                      for child in (error.exceptions if isinstance(error, ExceptionGroup) else [error])]
+        if all(isinstance(error, OrchestrationError) and str(error) in (
+            "Maximum reasoning rounds exceeded.", "Maximum tool calls exceeded."
+        ) for error in leaves):
+            code = "processing_limit"
+        else:
+            code = classify_exception(exc)
         return SafeAssistantResult(
             success=False,
             error=build_assistant_error(
-                classify_exception(exc),
+                code,
                 question,
             ),
         )

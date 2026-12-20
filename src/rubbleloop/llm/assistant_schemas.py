@@ -125,6 +125,8 @@ class AssistantAnalysis(AssistantSchema):
         "failed",
     ]
 
+    scope_label: str | None = None
+
     areas: list[SpatialAreaReference] = Field(
         default_factory=list
     )
@@ -132,6 +134,10 @@ class AssistantAnalysis(AssistantSchema):
     metrics: list[SpatialMetric] = Field(
         default_factory=list
     )
+
+    records: list[
+        dict[str, str | int | float | bool | None]
+    ] = Field(default_factory=list)
 
     layers: list[SpatialFeatureReference] = Field(
         default_factory=list
@@ -145,10 +151,10 @@ class AssistantAnalysis(AssistantSchema):
     def validate_analysis_state(self):
         validate_profiles(self.map_profiles, self.areas, self.layers)
         if self.status != "available":
-            if self.metrics or self.layers or self.map_profiles:
+            if self.metrics or self.records or self.layers or self.map_profiles:
                 raise ValueError(
                     "Unavailable or failed analyses cannot "
-                    "contain metrics or visualization layers."
+                    "contain measurements, records, or visualization layers."
                 )
 
         return self

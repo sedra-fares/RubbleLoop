@@ -87,6 +87,7 @@ class ConversationContext:
         self._geographic_context = update_geographic_context(
     previous=self._geographic_context,
     tool_results=turn.tool_results,
+    tool_calls=turn.tool_calls,
 )
         if len(self._turns) > self.max_turns:
             self._turns = self._turns[-self.max_turns:]

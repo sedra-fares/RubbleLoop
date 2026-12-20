@@ -162,6 +162,12 @@ def test_debris_response_metadata(mock_area_analysis):
     assert result["unit"] == "metric tonnes"
     assert result["source"] == "UNEP July 2025"
     assert len(result["limitations"]) == 3
+    estimated = [
+        item for item in result["spatial_metadata"]["metrics"]
+        if item.get("comparison_group") == "estimated_debris_by_area"
+    ]
+    assert [item["value"] for item in estimated] == [300.0, 200.0, 100.0]
+    assert all(item["unit"] == "metric tonnes" for item in estimated)
 
     json.dumps(result, allow_nan=False)
 
@@ -224,6 +230,18 @@ def test_building_damage_distribution(
     assert result["group_by"] == group_by
     assert result["source"] == "UNOSAT"
 
+    if group_by == "damage_class":
+        metrics = [
+            item for item in result["spatial_metadata"]["metrics"]
+            if item.get("comparison_group") == "building_damage_records_by_category"
+        ]
+        assert [item["value"] for item in metrics] == [60, 40]
+
+    assert not result["spatial_metadata"]["feature_refs"]
+    assert any(
+        "building geometries are unavailable" in limitation
+        for limitation in result["spatial_metadata"]["limitations"]
+    )
     json.dumps(result, allow_nan=False)
 
 
@@ -447,7 +465,7 @@ def test_nearby_invalid_limit(limit):
 def test_road_damage_wrapper(monkeypatch):
     roads = object()
     buildings = object()
-    analysis = object()
+    analysis = pd.DataFrame({"OBJECTID": list(range(10, 20))})
 
     monkeypatch.setattr(
         analysis_tools,
@@ -493,8 +511,66 @@ def test_road_damage_wrapper(monkeypatch):
     assert result["total_nearby_buildings"] == 25
     assert result["length_unit"] == "metres"
     assert result["by_damage_code"][0]["road_damage_code"] is None
+    reference, = result["spatial_metadata"]["feature_refs"]
+    assert reference["layer_name"] == "road_damage_proximity"
+    assert reference["id_field"] == "OBJECTID"
+    assert reference["feature_ids"] == [str(value) for value in range(10, 20)]
+    assert reference["distance_m"] == 100
+    profile, = [
+        profile for profile in result["spatial_metadata"]["map_profiles"]
+        if profile.get("layer_index") == 0
+    ]
+    assert profile["label"] == "Road damage and building proximity"
+    metrics = result["spatial_metadata"]["metrics"]
+    assert any(
+        item.get("comparison_group") == "road_length_by_damage_code"
+        and item["value"] == 500.0
+        for item in metrics
+    )
+    assert all(
+        item.get("comparison_group") != "road_length"
+        for item in metrics
+    )
 
     json.dumps(result, allow_nan=False)
+
+
+def test_road_damage_map_reference_limit_is_explicit(monkeypatch):
+    roads = pd.DataFrame({"OBJECTID": range(5001)})
+    monkeypatch.setattr(
+        analysis_tools,
+        "load_road_and_building_layers",
+        lambda root: (None, None),
+    )
+    monkeypatch.setattr(
+        analysis_tools,
+        "analyze_road_proximity_damage",
+        lambda *args: roads,
+    )
+    monkeypatch.setattr(
+        analysis_tools,
+        "summarize_road_damage",
+        lambda result: {
+            "total_road_segments": 5001,
+            "total_road_length_m": 1000.0,
+            "total_nearby_buildings": 0,
+            "by_road_type": [],
+            "by_damage_code": [],
+        },
+    )
+
+    result = analysis_tools.get_road_damage().model_dump(mode="json")
+    reference, = result["spatial_metadata"]["feature_refs"]
+    profile, = result["spatial_metadata"]["map_profiles"]
+
+    assert len(reference["feature_ids"]) == 5000
+    assert reference["feature_ids"][0] == "0"
+    assert reference["feature_ids"][-1] == "4999"
+    assert profile["truncated"] is True
+    assert any(
+        "first 5,000 road segments" in note
+        for note in result["spatial_metadata"]["limitations"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1640,3 +1716,18 @@ def test_spatial_invalid_parameter_types_and_ranges(params):
         SpatialFeatureReference(
             layer_name="debris_hotspots", id_field="cluster_id", feature_ids=["0"], **params
         )
+
+
+def test_building_geometry_references_follow_filtered_aggregate(mock_building_analysis, monkeypatch):
+    import pandas as pd
+    from rubbleloop.mcp_server import analysis_tools
+    frame = pd.DataFrame({
+        "Governorate": ["Gaza"] * 100 + ["Elsewhere"] * 30,
+        "Municipality": ["Jabalya"] * 100 + ["Other"] * 30,
+    }, index=list(range(1000, 1130)))
+    monkeypatch.setattr(analysis_tools, "load_vector_layer", lambda *args, **kwargs: frame)
+    output = analysis_tools.get_building_damage("municipality", area_name="Jabalya")
+    ref = output.spatial_metadata.feature_refs[0]
+    assert ref.layer_name == "unosat_buildings_gaza" and ref.id_field == "fid"
+    assert ref.feature_ids == [str(i) for i in range(1000, 1100)]
+    assert output.selected_feature_count == len(ref.feature_ids)

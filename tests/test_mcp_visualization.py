@@ -43,9 +43,20 @@ def test_supported_profiles(layer, geometry, field, unit):
     assert LayerProfile.model_validate_json(profile.model_dump_json()) == profile
 
 
-@pytest.mark.parametrize("layer", ["unknown", "debris_clusters", "road_damage_proximity"])
+@pytest.mark.parametrize("layer", ["unknown", "debris_clusters"])
 def test_no_speculative_profile(layer):
     assert layer_profile(layer, 0) is None
+
+
+def test_road_damage_profile_matches_derived_line_layer():
+    profile = layer_profile("road_damage_proximity", 0)
+    assert profile.geometry_types == ["LineString", "MultiLineString"]
+    assert {attribute.field for attribute in profile.attributes} == {
+        "road_type",
+        "road_damage_code",
+        "road_length_m",
+        "nearby_building_count",
+    }
 
 
 @pytest.mark.parametrize("changes", [

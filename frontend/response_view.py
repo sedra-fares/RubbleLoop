@@ -32,7 +32,25 @@ def fields(raw):
         and (metric["value"] is None or
              (type(metric["value"]) in (int, float) and isfinite(metric["value"])))
     ]
-    return dict(areas=areas, layers=layers, metrics=metrics, limitations=texts(raw.get("limitations")))
+    result_rows = [
+        {
+            key: value
+            for key, value in row.items()
+            if value is None or type(value) in (str, int, float, bool)
+            and (type(value) is not float or isfinite(value))
+        }
+        for row in records("records")
+    ]
+    result_rows = [row for row in result_rows if row]
+    result = dict(
+        areas=areas,
+        layers=layers,
+        metrics=metrics,
+        limitations=texts(raw.get("limitations")),
+    )
+    if result_rows:
+        result["records"] = result_rows
+    return result
 
 
 def analysis_groups(reply):
@@ -54,10 +72,18 @@ def analysis_groups(reply):
         if status == "available" and validation.get("has_evidence") is not True:
             continue
         data = fields(item)
+        data.setdefault("records", [])
+        scope_label = item.get("scope_label")
         if status != "available":
             # Scope and limitations explain the failure in Details, never on the map.
-            data.update(metrics=[], layers=[])
-        groups.append(dict(id=item["analysis_id"], tool=item["tool_name"], status=status, **data))
+            data.update(metrics=[], records=[], layers=[])
+        groups.append(dict(
+            id=item["analysis_id"],
+            tool=item["tool_name"],
+            status=status,
+            scope_label=scope_label if isinstance(scope_label, str) else None,
+            **data,
+        ))
     return groups
 
 
@@ -96,14 +122,27 @@ def visualization_for(reply, selected=None):
     if not chosen:
         return {}
     out = fields({})
+    analysis_records = []
     for group in chosen:
         for key in ("areas", "layers", "limitations"):
             for record in group[key]:
                 if record not in out[key]:
                     out[key].append(record)
         for metric in group["metrics"]:
-            label = metric["label"]
-            if len(chosen) > 1:
-                label = f"{group['id']} · {label}"
-            out["metrics"].append({**metric, "label": label})
+            out["metrics"].append({
+                **metric,
+                "label": metric["label"],
+                **(
+                    {"_analysis_id": group["id"]}
+                    if len(chosen) > 1
+                    else {}
+                ),
+            })
+        for row in group["records"]:
+            analysis_records.append({
+                **row,
+                **({"_analysis_id": group["id"]} if len(chosen) > 1 else {}),
+            })
+    if analysis_records:
+        out["records"] = analysis_records
     return out

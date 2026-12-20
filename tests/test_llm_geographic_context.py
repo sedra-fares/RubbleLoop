@@ -114,10 +114,17 @@ def test_duplicate_locations_are_removed():
 
 
 @pytest.mark.parametrize(
-    "status",
-    ["ambiguous", "not_found"],
+    "status, expected_status, requires_clarification",
+    [
+        ("ambiguous", "ambiguous", True),
+        ("not_found", "not_found", False),
+    ],
 )
-def test_unresolved_location_clears_previous_context(status):
+def test_unresolved_location_clears_previous_context(
+    status,
+    expected_status,
+    requires_clarification,
+):
     result = ToolResult(
         name="resolve_location",
         result={
@@ -131,10 +138,10 @@ def test_unresolved_location_clears_previous_context(status):
         (result,),
     )
 
-    assert context.status == "unresolved"
+    assert context.status == expected_status
     assert context.areas == ()
     assert context.active_area is None
-    assert context.requires_clarification
+    assert context.requires_clarification is requires_clarification
 
 
 def test_failed_resolution_clears_context():
@@ -150,6 +157,53 @@ def test_failed_resolution_clears_context():
     )
 
     assert context.status == "unresolved"
+    assert context.active_area is None
+
+
+def test_failed_resolution_retried_successfully_for_same_query():
+    calls = (
+        ToolCall("resolve_location", {"name": "Jabalia"}),
+        ToolCall("resolve_location", {"name": "Jabalia"}),
+    )
+    results = (
+        ToolResult(
+            name="resolve_location",
+            result={"status": "not_found", "matches": []},
+        ),
+        resolution(JABALIA),
+    )
+
+    context = update_geographic_context(
+        GeographicContext(),
+        results,
+        tool_calls=calls,
+    )
+
+    assert context.status == "resolved"
+    assert context.active_area == JABALIA
+
+
+def test_one_missing_location_preserves_other_verified_areas():
+    calls = (
+        ToolCall("resolve_location", {"name": "Jabalia"}),
+        ToolCall("resolve_location", {"name": "unknown place"}),
+    )
+    results = (
+        resolution(JABALIA),
+        ToolResult(
+            name="resolve_location",
+            result={"status": "not_found", "matches": []},
+        ),
+    )
+
+    context = update_geographic_context(
+        GeographicContext(),
+        results,
+        tool_calls=calls,
+    )
+
+    assert context.status == "not_found"
+    assert context.areas == (JABALIA,)
     assert context.active_area is None
 
 
@@ -416,3 +470,31 @@ def test_resolution_allowed_during_unresolved_context():
         call,
         GeographicContext(status="unresolved"),
     )
+
+
+def test_exact_candidate_resolution_supersedes_earlier_ambiguous_name():
+    from rubbleloop.llm.provider import ToolCall, ToolResult
+    from rubbleloop.llm.geographic_context import update_geographic_context
+    candidate = {"area_type": "neighborhood", "area_code": "27002104"}
+    calls = (ToolCall("resolve_location", {"name": "Al-Amal"}),
+             ToolCall("resolve_location", {"name": "27002104"}))
+    results = (ToolResult("resolve_location", {"status": "ambiguous", "matches": [
+        {"area_type": "neighborhood", "area_code": "2650583"}, candidate]}),
+        ToolResult("resolve_location", {"status": "resolved", "matches": [candidate]}))
+    context = update_geographic_context(GeographicContext(), results, tool_calls=calls)
+    assert context.status == "resolved"
+    assert context.active_area.area_code == "27002104"
+
+
+def test_clarification_keeps_ambiguous_parent_choices_unselected():
+    from rubbleloop.llm.geographic_context import clarified_candidate
+    from rubbleloop.llm.conversation import ConversationContext, ConversationTurn
+    from rubbleloop.llm.provider import ToolCall, ToolResult
+    context = ConversationContext()
+    context.add_turn(ConversationTurn("Al-Amal?", "Which?", (
+        ToolCall("resolve_location", {"name": "Al-Amal"}),
+    ), (ToolResult("resolve_location", {"status": "ambiguous", "matches": [
+        {"area_type": "neighborhood", "area_code": "one", "governorate_name": "Gaza"},
+        {"area_type": "neighborhood", "area_code": "two", "governorate_name": "Gaza"},
+    ]}),)))
+    assert clarified_candidate("The one in Gaza", context) is None

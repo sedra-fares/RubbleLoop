@@ -5,6 +5,7 @@ import pytest
 from rubbleloop.llm.spatial_routing import (
     build_contextual_routing_guidance,
     detect_spatial_intents,
+    get_analysis_intents,
     build_historical_reuse_guidance,
     requires_spatial_data,
     get_candidate_tools,
@@ -14,6 +15,7 @@ from rubbleloop.llm.spatial_routing import (
     is_contextual_follow_up,
     is_historical_reuse_request,
 can_reuse_historical_spatial_evidence,
+    is_factory_siting_request,
 )
 from rubbleloop.llm.provider import ToolCall, ToolResult
 from rubbleloop.llm.conversation import (
@@ -50,6 +52,7 @@ from rubbleloop.llm.spatial_routing import (
         ("What is the population?", {"population"}),
         ("Show debris clusters", {"debris", "clusters"}),
         ("What is the reconstruction priority?", {"priority"}),
+        ("Which residential areas should be prioritized?", {"priority", "residential"}),
         ("Show hospitals", {"facilities"}),
         ("Show residential areas", {"residential"}),
         ("Where is Jabalia?", {"geography"}),
@@ -59,6 +62,7 @@ from rubbleloop.llm.spatial_routing import (
         ("كم عدد السكان؟", {"population"}),
         ("اعرض تجمعات الركام", {"debris", "clusters"}),
         ("ما هي الأولويات؟", {"priority"}),
+        ("اعرض المناطق السكنية التي يجب إعطاؤها الأولوية", {"priority", "residential"}),
         ("اعرض المستشفيات", {"facilities"}),
         ("اعرض المناطق السكنية", {"residential"}),
         ("أين تقع جباليا؟", {"geography"}),
@@ -100,6 +104,38 @@ def test_detect_multiple_spatial_intents(question, expected):
 @pytest.mark.parametrize(
     "question",
     [
+        "Where is a suitable site for a debris recycling factory?",
+        "Recommend a location for a recycling plant near debris",
+        "أين الموقع المناسب لمصنع إعادة تدوير الركام؟",
+    ],
+)
+def test_factory_siting_requests_require_spatial_data(question):
+    assert is_factory_siting_request(question)
+    assert requires_spatial_data(question)
+
+
+def test_factory_siting_detection_does_not_capture_nearby_existing_facilities():
+    assert not is_factory_siting_request(
+        "Find existing recycling facilities near debris."
+    )
+
+
+def test_priority_criteria_preserve_independently_requested_debris():
+    question = (
+        "Show priority rankings based on building damage and also "
+        "provide total debris quantities."
+    )
+
+    intents = get_analysis_intents(question)
+
+    assert intents == {"priority", "debris"}
+    assert "get_debris_statistics" in get_candidate_tools(question)
+    assert "get_priority_ranking" in get_candidate_tools(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
         "Hello",
         "Thank you",
         "What can you do?",
@@ -136,6 +172,7 @@ def test_english_word_boundaries():
         "Where is Jabalia?",
         "What is the population of Rafah?",
         "What is the reconstruction priority?",
+        "Which residential areas should be prioritized?",
         "Show hospitals near debris clusters",
         "List residential areas",
         "كم كمية الركام في جباليا؟",
@@ -143,6 +180,7 @@ def test_english_word_boundaries():
         "اعرض الطرق المتضررة",
         "أين تقع جباليا؟",
         "قارن كمية الركام",
+        "اعرض المناطق السكنية التي يجب إعطاؤها الأولوية",
     ],
 )
 def test_requires_spatial_data(question):
@@ -213,6 +251,27 @@ def test_does_not_require_spatial_data(question):
         ),
         (
             "What is the reconstruction priority?",
+            {
+                "get_priority_ranking",
+                "get_locality_priority_comparison",
+            },
+        ),
+        (
+            "Which residential areas should be prioritized?",
+            {
+                "get_priority_ranking",
+                "get_locality_priority_comparison",
+            },
+        ),
+        (
+            "Show priority rankings based on building damage, debris, and population.",
+            {
+                "get_priority_ranking",
+                "get_locality_priority_comparison",
+            },
+        ),
+        (
+            "اعرض المناطق السكنية التي يجب إعطاؤها الأولوية",
             {
                 "get_priority_ranking",
                 "get_locality_priority_comparison",
@@ -1217,10 +1276,13 @@ def test_contextual_guidance_for_multiple_areas():
 
 
 @pytest.mark.parametrize(
-    "status",
-    ["ambiguous", "not_found"],
+    "status, expected_guidance",
+    [
+        ("ambiguous", "previous geographic location is unresolved"),
+        ("not_found", "No verified geographic area"),
+    ],
 )
-def test_contextual_guidance_for_unresolved_area(status):
+def test_contextual_guidance_for_unresolved_area(status, expected_guidance):
     context = make_routing_context(
         (
             ToolResult(
@@ -1235,8 +1297,9 @@ def test_contextual_guidance_for_unresolved_area(status):
         context,
     )
 
-    assert "previous geographic location is unresolved" in guidance
-    assert "Do not reuse an unverified" in guidance
+    assert expected_guidance in guidance
+    if status == "ambiguous":
+        assert "Do not reuse an unverified" in guidance
 
 
 def test_contextual_guidance_without_verified_area():

@@ -105,6 +105,7 @@ TOOL_SOURCES = {
     "get_residential_debris_exposure": ("osm", "unep"),
     "get_population_exposure": ("osm", "worldpop"),
     "get_population_near_debris": ("unep", "worldpop"),
+    "find_nearby_features": ("unep", "osm"),
     "get_priority_ranking": ("osm", "unep", "unosat_buildings", "worldpop"),
     "get_cluster_facility_proximity": ("osm", "unep"),
     "get_locality_priority_comparison": (

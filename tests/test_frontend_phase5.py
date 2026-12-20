@@ -46,10 +46,28 @@ def test_comparison_separates_groups_and_does_not_duplicate_legacy_totals():
     data = reply(group(1, metrics=[METRIC]), group(2, metrics=[METRIC | {"value": 0}]))
     data["visualization"] = {"metrics": [METRIC]}
     metrics = visualization_for(data)["metrics"]
-    assert len(metrics) == 2 and metrics[0]["label"] != metrics[1]["label"]
+    assert len(metrics) == 2
+    assert [metric["_analysis_id"] for metric in metrics] == [
+        "analysis-1", "analysis-2",
+    ]
     assert visualization_for(data, "analysis-2")["metrics"][0]["value"] == 0
     data["validation"]["requires_clarification"] = True
     assert not analysis_groups(data) and not visualization_for(data)
+
+
+def test_selected_analysis_exposes_only_its_scalar_records():
+    data = reply(
+        group(1, records=[{"area_code": "123", "population": 10}]),
+        group(2, records=[{"area_code": "456", "population": 20}]),
+    )
+
+    assert visualization_for(data, "analysis-2")["records"] == [
+        {"area_code": "456", "population": 20}
+    ]
+    assert visualization_for(data)["records"] == [
+        {"area_code": "123", "population": 10, "_analysis_id": "analysis-1"},
+        {"area_code": "456", "population": 20, "_analysis_id": "analysis-2"},
+    ]
 
 
 @pytest.mark.parametrize("value,expected", [
@@ -119,15 +137,59 @@ def test_partial_response_renders_chart_and_failure_without_provider():
     app = AppTest.from_string("""
 from frontend.workspace_view import results_panel, ASSISTANT
 from frontend.workspace_map import WorkspaceMap
-results_panel([("chart", "Area A", 0, "t"), ("chart", "Area B", 5, "t")], [],
-              ASSISTANT, WorkspaceMap(None), {}, [], True, None,
+visualization = {"metrics": [
+    {"label": "Area A", "value": 0, "unit": "tonnes",
+     "comparison_group": "estimated_debris_by_area", "_analysis_id": "analysis-1"},
+    {"label": "Area B", "value": 5, "unit": "tonnes",
+     "comparison_group": "estimated_debris_by_area", "_analysis_id": "analysis-2"},
+], "records": [
+    {"area_code": "a", "debris_tonnes": 0, "_analysis_id": "analysis-1"},
+    {"area_code": "b", "debris_tonnes": 5, "_analysis_id": "analysis-2"},
+]}
+results_panel([("chart", "Area A", 0, "tonnes"), ("chart", "Area B", 5, "tonnes")], [],
+              ASSISTANT, WorkspaceMap(None), visualization, [], True, None,
               [dict(id="2", status="failed", tool="get_road_damage", metrics=[], layers=[], areas=[])],
               "Coverage · Partial | Missing · roads")
 """).run()
     assert not app.exception
     assert len(app.get("vega_lite_chart")) == 1
+    assert "analysis-1" in str([item.value for item in app.get("html")])
     assert any("failed" in c.value for c in app.caption)
     assert any("Missing" in c.value for c in app.caption)
+
+
+def test_road_reference_subset_is_clearly_disclosed():
+    app = AppTest.from_string("""
+from frontend.workspace_view import results_panel, ASSISTANT
+from frontend.workspace_map import WorkspaceMap
+results_panel([], [], ASSISTANT, WorkspaceMap(None), {"metrics": []}, [],
+              True, None, [dict(
+                  id="analysis-1", status="available", tool="get_road_damage",
+                  metrics=[], layers=[], areas=[],
+                  limitations=["Map references cover only the first 5,000 road segments; aggregate metrics cover all segments."],
+              )], "")
+""").run()
+    assert not app.exception
+    assert any("not complete or statistically representative" in item.value
+               for item in app.warning)
+
+
+def test_same_unit_different_measurements_do_not_chart():
+    app = AppTest.from_string("""
+from frontend.workspace_view import results_panel, ASSISTANT
+from frontend.workspace_map import WorkspaceMap
+visualization = {"metrics": [
+    {"label": "Road length", "value": 100, "unit": "metres",
+     "comparison_group": "road_length"},
+    {"label": "Search radius", "value": 100, "unit": "metres",
+     "comparison_group": "search_radius"},
+]}
+results_panel([], [], ASSISTANT, WorkspaceMap(None), visualization, [],
+              True, None, [], "")
+""").run()
+    assert not app.exception
+    assert not app.get("vega_lite_chart")
+    assert any("same-meaning" in item.value for item in app.info)
 
 
 def test_hotspot_settings_survive_navigation(monkeypatch):

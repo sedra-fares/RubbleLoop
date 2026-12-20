@@ -13,6 +13,21 @@ def delivery_selection(reply, analysis_id):
     """Keep the instruction, profile and reference in the same response group."""
     workspace = reply.get("workspace") or {}
     group = next((g for g in workspace.get("groups", []) if g["analysis_id"] == analysis_id), None)
+    if group is None and analysis_id is None:
+        areas, layers, source_ids, warnings = [], [], [], []
+        focus = False
+        for item in workspace.get("groups", []):
+            sub_areas, sub_layers, sub_sources, sub_warnings, sub_focus = delivery_selection(
+                reply, item["analysis_id"]
+            )
+            for area in sub_areas:
+                if area not in areas:
+                    areas.append(area)
+            layers.extend(sub_layers)
+            source_ids.extend(sub_sources)
+            warnings.extend(sub_warnings)
+            focus = focus or sub_focus
+        return areas, layers, list(dict.fromkeys(source_ids)), warnings, focus
     if group is None:
         return [], [], [], [], False
     result = (reply["visualization"] if analysis_id is None else

@@ -96,7 +96,41 @@ def requires_geographic_clarification(
     if result.is_error:
         return True
 
+    payload = result.result
+
+    if not isinstance(payload, dict):
+        return True
+
+    status = payload.get("status")
+
+    return status not in {"resolved", "not_found"}
+
+
+def blocks_geographic_analysis(
+    result: ToolResult,
+) -> bool:
+    """Prevent area-specific analysis without a resolved location."""
+
+    if result.name != "resolve_location":
+        return False
+
+    if result.is_error or not isinstance(result.result, dict):
+        return True
+
     return result.result.get("status") != "resolved"
+
+
+def is_location_not_found(
+    result: ToolResult,
+) -> bool:
+    """Identify a valid resolution attempt with no matching location."""
+
+    return (
+        result.name == "resolve_location"
+        and not result.is_error
+        and isinstance(result.result, dict)
+        and result.result.get("status") == "not_found"
+    )
 
 
 def explicitly_strip_wide(question: str) -> bool:

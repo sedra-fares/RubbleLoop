@@ -4,6 +4,10 @@
 from dataclasses import dataclass
 from typing import Any
 
+from rubbleloop.llm.geographic_guard import (
+    is_location_not_found,
+    requires_geographic_clarification,
+)
 from rubbleloop.llm.provider import ToolResult
 import math
 
@@ -121,10 +125,20 @@ def validate_response(
     answer: str,
     tool_results: tuple[ToolResult, ...] = (),
     historical_evidence: list[dict[str, Any]] | None = None,
+    geographic_results: tuple[ToolResult, ...] | None = None,
 ) -> ResponseValidation:
     """Check response structure and evidence availability."""
 
     warnings = []
+    resolution_results = (
+        tuple(
+            result
+            for result in tool_results
+            if result.name == "resolve_location"
+        )
+        if geographic_results is None
+        else geographic_results
+    )
 
     if not isinstance(answer, str) or not answer.strip():
         return ResponseValidation(
@@ -135,12 +149,12 @@ def validate_response(
         )
 
     requires_clarification = any(
-        result.name == "resolve_location"
-        and (
-            result.is_error
-            or result.result.get("status") != "resolved"
-        )
-        for result in tool_results
+        requires_geographic_clarification(result)
+        for result in resolution_results
+    )
+    location_not_found = any(
+        is_location_not_found(result)
+        for result in resolution_results
     )
 
     current_evidence = any(
@@ -184,12 +198,21 @@ def validate_response(
             "Geographic clarification is required."
         )
 
+    if location_not_found:
+        warnings.append(
+            "The requested geographic location was not found."
+        )
+
     if any(result.is_error for result in tool_results):
         warnings.append(
             "One or more tool executions failed."
         )
 
-    if not has_evidence and not requires_clarification:
+    if (
+        not has_evidence
+        and not requires_clarification
+        and not location_not_found
+    ):
         warnings.append(
             "No supporting MCP evidence is available."
         )

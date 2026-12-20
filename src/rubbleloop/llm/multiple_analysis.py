@@ -14,6 +14,9 @@ from rubbleloop.llm.response_validation import (
 from rubbleloop.llm.spatial_routing import (
     INTENT_TO_TOOLS,
     detect_spatial_intents,
+    get_analysis_intents,
+    is_facility_debris_proximity_request,
+    is_factory_siting_request,
     requires_spatial_data,
 )
 from rubbleloop.llm.geographic_provenance import (
@@ -237,10 +240,18 @@ def matches_analysis_requirement(
         return False
 
     if (
-        analysis.tool_name == "get_features_by_area"
+        analysis.tool_name in {"get_features_by_area", "find_nearby_features"}
         and requirement.allowed_layers
     ):
-        layer_name = analysis.arguments.get("layer_name")
+        layer_field = {
+            "get_features_by_area": "layer_name",
+            "find_nearby_features": "target_layer",
+        }.get(analysis.tool_name)
+        layer_name = (
+            analysis.arguments.get(layer_field)
+            if layer_field is not None
+            else None
+        )
 
         if not isinstance(layer_name, str):
             return False
@@ -326,7 +337,16 @@ def build_analysis_requirements(
     if not requires_spatial_data(question):
         return ()
 
-    intents = detect_spatial_intents(question)
+    requirements: list[AnalysisRequirement] = []
+    if is_factory_siting_request(question):
+        requirements.append(
+            AnalysisRequirement(
+                requirement_id="factory_siting",
+                tool_names=frozenset(),
+            )
+        )
+
+    intents = get_analysis_intents(question)
 
     # A debris hotspot is a single DBSCAN result. Keep independent requests
     # such as "total debris and hotspots" separate.
@@ -342,9 +362,18 @@ def build_analysis_requirements(
     # Do not incorrectly treat their components as independent
     # analysis requirements.
     if "proximity" in intents:
-        return ()
-
-    requirements: list[AnalysisRequirement] = []
+        if (
+            "clusters" not in intents
+            and is_facility_debris_proximity_request(question)
+        ):
+            return (
+                AnalysisRequirement(
+                    requirement_id="facility_proximity",
+                    tool_names=frozenset({"find_nearby_features"}),
+                    allowed_layers=INTENT_ALLOWED_LAYERS["facilities"],
+                ),
+            )
+        return tuple(requirements)
 
     for intent in sorted(intents):
         if intent == "geography":
@@ -401,6 +430,12 @@ def scope_analysis_requirements(
     question: str = "",
 ) -> tuple[AnalysisRequirement, ...]:
     """Scope current-turn measurements without guessing mixed-area intent."""
+
+    if any(
+        requirement.requirement_id == "factory_siting"
+        for requirement in requirements
+    ):
+        return requirements
 
     areas = tuple(dict.fromkeys(required_areas))
 
