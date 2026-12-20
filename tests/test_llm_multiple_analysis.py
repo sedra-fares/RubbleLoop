@@ -1694,3 +1694,33 @@ def test_scope_does_not_expand_multiple_analysis_types():
         areas,
     ) == requirements
 
+
+
+
+def test_strip_summary_uses_returned_zones_for_both_methods():
+    from rubbleloop.llm.multiple_analysis import strip_exposure_summary
+
+    question = "Analyze debris, building damage and population across the Gaza Strip."
+    rows = [
+        {"estimated_population": 10.125, "all_touched_estimated_population": 20.125},
+        {"estimated_population": 50.125, "all_touched_estimated_population": 60.125},
+    ]
+    results = {
+        "get_debris_statistics": {"total_known_debris_tonnes": 1200, "mean_debris_tonnes": 100},
+        "get_building_damage": {"selected_feature_count": 43},
+        "get_residential_exposure": {"results": [{"exposed_site_count": 17}]},
+        "get_population_exposure": {
+            "returned_areas": 2, "results": rows,
+            "summary": {"all_touched_estimated_population": 999},
+        },
+    }
+    groups = tuple(AnalysisResult(str(i), name, {}, "available", result)
+                   for i, (name, result) in enumerate(results.items()))
+    answer = strip_exposure_summary(question, groups)
+    assert "1,200.00 metric tonnes" in answer and "43 recorded" in answer
+    assert "17 assessment sites" in answer
+    assert "60.25" in answer and "80.25" in answer and "999" not in answer
+    assert strip_exposure_summary("Analyze Gaza City", groups) is None
+    assert strip_exposure_summary(question, groups + groups[:1]) is None
+    rows[0].pop("all_touched_estimated_population")
+    assert strip_exposure_summary(question, groups) is None

@@ -265,3 +265,16 @@ results_panel([], rows, PRIORITIES, WorkspaceMap(None), {}, [], True,
     assert ranking.count("<tr>") == 51
     assert "Area 050" in ranking and "&lt;Example&gt;" in ranking
     assert any("Calculation" in table and '>0</td>' in table for table in html)
+
+
+
+def test_independent_tables_keep_population_methods_and_identifiers_readable():
+    from frontend.workspace_view import record_display
+
+    row = {"_analysis_id": "a", "osm_id": "00012", "estimated_population": 41.567899,
+           "all_touched_estimated_population": 55.0, "valid_pixel_count": 0}
+    assert record_display(row) == {
+        "OSM ID": "00012", "Pixel-center estimate (people)": "41.5679",
+        "All-touched estimate (people)": "55", "Valid pixel count": 0,
+    }
+    assert row["estimated_population"] == 41.567899

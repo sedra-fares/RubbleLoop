@@ -6,6 +6,7 @@ from rubbleloop.llm.provider import ToolResult
 from rubbleloop.llm.response_validation import is_usable_evidence
 from rubbleloop.llm.error_handling import detect_language
 from rubbleloop.llm.geographic_guard import (
+    explicitly_strip_wide,
     blocks_geographic_analysis,
     requires_geographic_clarification,
 )
@@ -381,6 +382,66 @@ def facility_proximity_answer(question: str, result: ToolResult) -> str:
     )
 
 
+def needs_strip_road_comparison(question: str) -> bool:
+    """Only supplement an unparameterized strip-wide road exposure and inventory request."""
+    return (
+        explicitly_strip_wide(question)
+        and detect_language(question) == "en"
+        and {"roads", "debris", "proximity"} <= get_analysis_intents(question)
+        and bool(re.search(r"\broad exposure to (?:the )?(?:debris|rubble)\b", question, re.I))
+        and bool(re.search(r"\broad type\b", question, re.I))
+        and bool(re.search(r"\blength\b", question, re.I))
+        and not re.search(r"\d|\b(?:within|distance|radius|metres?|meters?|km|except|excluding)\b", question, re.I)
+        and not is_factory_siting_request(question)
+    )
+
+
+def road_comparison_answer(results: tuple[ToolResult, ...]) -> str:
+    """Never attribute inventory lengths to the proximity subset."""
+    parts = []
+    for result in results:
+        if not is_usable_evidence(result):
+            continue
+        data = result.result
+        distance = data.get("distance_m")
+        if type(distance) not in (int, float):
+            continue
+        if (result.name == "find_nearby_features"
+                and data.get("target_layer") == "unosat_roads_gaza"
+                and data.get("source_layer") == "unep_debris_gaza"
+                and type(data.get("matched_features")) is int
+                and type(data.get("returned_features")) is int):
+            parts.append(
+                f"**Debris proximity (UNEP and UNOSAT)**\n\nUsing a {distance:g} m search radius, "
+                f"{data['matched_features']:,} road segments matched cells with positive known debris. "
+                f"The tool returned {data['returned_features']:,} matching records. "
+                "It does not calculate total length or a road-type breakdown for those matches."
+            )
+        elif (result.name == "get_road_damage" and data.get("length_unit") == "metres"
+              and type(data.get("total_road_segments")) is int
+              and type(data.get("total_road_length_m")) in (int, float)):
+            parts.append(
+                f"**Full UNOSAT road assessment**\n\n{data['total_road_segments']:,} recorded segments "
+                f"span {data['total_road_length_m']:,.2f} m. These geometry-derived lengths cover "
+                f"the full assessment. The separate {distance:g} m buffer counts nearby building "
+                "assessment features only."
+            )
+            rows = data.get("by_road_type")
+            if isinstance(rows, list) and rows and all(
+                isinstance(row, dict) and type(row.get("road_count")) is int
+                and type(row.get("total_length_m")) in (int, float) for row in rows
+            ):
+                table = ["| All assessed roads by type | Segments | Length (m) |", "|---|---:|---:|"]
+                for row in rows:
+                    name = str(row.get("road_type") or "Unclassified").replace("|", r"\|")
+                    table.append(f"| {name} | {row['road_count']:,} | {row['total_length_m']:,.2f} |")
+                parts.append("\n".join(table))
+    if not parts:
+        return ""
+    parts.append("Proximity alone does not establish debris damage, closure or current passability.")
+    return "\n\n".join(parts)
+
+
 def get_candidate_tools(
     question: str,
 ) -> frozenset[str]:
@@ -388,6 +449,9 @@ def get_candidate_tools(
 
     if not requires_spatial_data(question):
         return frozenset()
+
+    if needs_strip_road_comparison(question):
+        return frozenset({"find_nearby_features", "get_road_damage"})
 
     return get_tools_for_intents(
         get_analysis_intents(question)
