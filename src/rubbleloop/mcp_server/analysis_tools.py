@@ -91,6 +91,7 @@ from rubbleloop.analysis.debris_quantity_by_locality_neighborhood import (
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ROAD_REFERENCE_LIMIT = 5000
 
 def _json_safe(value):
     """Convert spatial analysis results to JSON-compatible values."""
@@ -263,6 +264,22 @@ def get_building_damage(
         if not rows:
             raise ValueError(f"Area not found: {area_name}")
 
+    native_ids = []
+    try:
+        features = load_vector_layer(
+            PROJECT_ROOT, "unosat_buildings_gaza",
+            columns=["Governorate", "Municipality"], read_geometry=False,
+        )
+        if area_name is not None:
+            field = {"governorate": "Governorate", "municipality": "Municipality"}[group_by]
+            values = features[field].fillna("Unknown Municipality").replace("", "Unknown Municipality")
+            features = features[values.astype(str).str.casefold() == area_name.strip().casefold()]
+        if len(features) == sum(row["building_count"] for row in rows):
+            native_ids = features.index[:5000].tolist()
+    except (FileNotFoundError, KeyError):
+        # The statistics remain usable if the source feature selection is absent.
+        pass
+
     return spatial_result(BuildingDamageOutput, _json_safe({
         "source": "UNOSAT",
         "group_by": group_by,
@@ -277,7 +294,7 @@ def get_building_damage(
             "Results do not establish the percentage of all "
             "existing buildings that are damaged.",
         ],
-    }))
+    }), native_ids=native_ids)
 
 
 def get_debris_clusters(
@@ -457,7 +474,7 @@ def get_road_damage(
             "Proximity is measured against building assessment features.",
             "Results do not establish current road passability.",
         ],
-    }))
+    }), native_ids=analysis["OBJECTID"].head(ROAD_REFERENCE_LIMIT).tolist())
 
 
 def _select_residential_results(

@@ -1456,10 +1456,56 @@ def test_service_preserves_unavailable_analysis():
     assert len(analyses) == 1
     assert analyses[0].status == "unavailable"
     assert analyses[0].metrics == []
+    assert analyses[0].records == []
     assert analyses[0].layers == []
 
     assert coverage.status == "unavailable"
     assert coverage.missing_requirements == ["debris"]
+
+
+def test_service_preserves_scalar_analysis_records():
+    result = make_result(
+        analyses=(
+            AnalysisResult(
+                analysis_id="analysis-1",
+                tool_name="get_building_damage",
+                arguments={},
+                status="available",
+                result={
+                    "results": [
+                        {
+                            "damage_label": "Destroyed",
+                            "building_count": 0,
+                            "internal": {"not": "exposed"},
+                        },
+                        {
+                            "damage_label": "Severe damage",
+                            "building_count": 3,
+                        },
+                    ],
+                },
+            ),
+            AnalysisResult(
+                analysis_id="analysis-2",
+                tool_name="get_building_damage",
+                arguments={},
+                status="failed",
+            ),
+        ),
+        validation=ResponseValidation(
+            is_valid=True,
+            has_evidence=True,
+            requires_clarification=False,
+        ),
+    )
+
+    available, failed = AssistantService._build_analyses(result)
+
+    assert available.records == [
+        {"damage_label": "Destroyed", "building_count": 0},
+        {"damage_label": "Severe damage", "building_count": 3},
+    ]
+    assert failed.records == []
 
 @pytest.mark.parametrize(
     "is_valid,requires_clarification",

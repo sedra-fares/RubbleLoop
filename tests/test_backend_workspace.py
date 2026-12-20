@@ -186,6 +186,59 @@ def test_no_matching_derived_geometry(monkeypatch):
     assert response.json()["missing_feature_ids"] == ["2"]
 
 
+def test_road_damage_reference_uses_parameterized_geometry(monkeypatch):
+    calls = []
+
+    def roads(*, distance_m):
+        calls.append(distance_m)
+        return {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": 4,
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[34.0, 31.0], [34.1, 31.1]],
+                    },
+                    "properties": {
+                        "OBJECTID": 4,
+                        "road_length_m": 200.0,
+                        "nearby_building_count": 3,
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "id": 5,
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[34.1, 31.1], [34.2, 31.2]],
+                    },
+                    "properties": {
+                        "OBJECTID": 5,
+                        "road_length_m": 150.0,
+                        "nearby_building_count": 1,
+                    },
+                },
+            ],
+        }
+
+    monkeypatch.setattr(analysis, "get_roads_geojson", roads)
+    response = client.post("/workspace/features", json={
+        "layer_name": "road_damage_proximity",
+        "id_field": "OBJECTID",
+        "feature_ids": ["5"],
+        "distance_m": 175,
+        "limit": 1,
+    })
+
+    assert response.status_code == 200, response.text
+    assert calls == [175.0]
+    feature, = response.json()["features"]
+    assert feature["id"] == "5"
+    assert feature["properties"]["nearby_building_count"] == 1
+
+
 def test_geojson_schema_rejects_bad_bounds_and_coordinates():
     with pytest.raises(ValidationError):
         GeographicBounds(west=35, east=34, south=31, north=31)

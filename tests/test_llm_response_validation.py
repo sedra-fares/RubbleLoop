@@ -112,10 +112,14 @@ def test_general_conversation():
 
 
 @pytest.mark.parametrize(
-    "status",
-    ["ambiguous", "not_found", "unknown"],
+    "status, expected_clarification",
+    [
+        ("ambiguous", True),
+        ("not_found", False),
+        ("unknown", True),
+    ],
 )
-def test_geographic_clarification(status):
+def test_geographic_clarification(status, expected_clarification):
     validation = validate_response(
         "Please clarify the location.",
         tool_results=(
@@ -128,11 +132,29 @@ def test_geographic_clarification(status):
 
     assert validation.is_valid is True
     assert validation.has_evidence is False
-    assert validation.requires_clarification is True
+    assert validation.requires_clarification is expected_clarification
+    if expected_clarification:
+        assert validation.warnings == (
+            "Geographic clarification is required.",
+        )
+    else:
+        assert validation.warnings == (
+            "The requested geographic location was not found.",
+        )
 
-    assert validation.warnings == (
-        "Geographic clarification is required.",
+
+def test_malformed_location_payload_requires_clarification():
+    validation = validate_response(
+        "Please clarify the location.",
+        tool_results=(
+            make_result(
+                name="resolve_location",
+                payload=None,
+            ),
+        ),
     )
+
+    assert validation.requires_clarification is True
 
 
 def test_resolved_location_does_not_require_clarification():

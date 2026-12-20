@@ -12,7 +12,10 @@ from rubbleloop.llm.assistant_schemas import (
 )
 from rubbleloop.mcp_server.schemas import SpatialAreaReference
 from pydantic import ValidationError
+from math import isfinite
+import re
 from rubbleloop.llm.grounding import has_unavailable_analysis
+from rubbleloop.llm.geographic_guard import explicitly_strip_wide
 from rubbleloop.llm.response_validation import is_usable_evidence
 from rubbleloop.mcp_server.schemas import SpatialMetadata
 from rubbleloop.mcp_server.visualization import LayerProfile
@@ -31,6 +34,34 @@ from rubbleloop.llm.session_manager import (
     SessionManager,
     SessionNotFoundError,
 )
+
+MAP_CAPABILITY_CLAIM_PATTERN = re.compile(
+    r"\b(?:as a )?(?:text[- ]based )?assistant,?\s*"
+    r"(?:i\s*)?(?:cannot|can't|am unable to)\s+"
+    r"(?:display|show|provide|create)\s+(?:an? )?"
+    r"(?:interactive )?(?:map|maps|visualization)\b[^.!?؟]*[.!?؟]?"
+    r"|\b(?:i )?(?:cannot|can't|am unable to)\s+"
+    r"(?:display|show|provide)\s+(?:an? )?"
+    r"(?:interactive )?(?:map|maps|visualization)\b[^.!?؟]*[.!?؟]?"
+    r"|(?:لا أستطيع|لا يمكنني)\s+(?:عرض|إظهار|توفير)\s+"
+    r"(?:الخريطة|خرائط|تصور تفاعلي)[^.!?؟]*[.!?؟]?",
+    re.IGNORECASE,
+)
+
+
+def correct_map_capability_claim(answer: str, language: str) -> str:
+    """Correct text-only claims when a structured visualization exists."""
+
+    if not MAP_CAPABILITY_CLAIM_PATTERN.search(answer):
+        return answer
+
+    cleaned = MAP_CAPABILITY_CLAIM_PATTERN.sub("", answer).strip()
+    notice = (
+        "تتضمن الاستجابة بيانات مكانية منظّمة متاحة للعرض على الخريطة."
+        if language == "ar"
+        else "A mapped result is included in the structured workspace visualization."
+    )
+    return f"{cleaned}\n\n{notice}" if cleaned else notice
 
 
 class AssistantService:
@@ -188,16 +219,26 @@ class AssistantService:
                         if not tool_result.is_error
                     )
                 )
+                visualization = self._build_visualization(result)
+                answer = result.answer
+                if visualization is not None:
+                    answer = correct_map_capability_claim(
+                        answer,
+                        detect_language(request.question),
+                    )
 
                 return AssistantResponse(
                     success=True,
-                    visualization=self._build_visualization(result),
-                    analyses=self._build_analyses(result),
+                    visualization=visualization,
+                    analyses=self._build_analyses(
+                        result,
+                        request.question,
+                    ),
                     analysis_coverage=self._build_analysis_coverage(
                         result
                     ),
                     session_id=session.session_id,
-                    answer=result.answer,
+                    answer=answer,
                     model=result.model,
                     provider=result.provider,
                     tools_used=tools_used,
@@ -230,6 +271,7 @@ class AssistantService:
     @staticmethod
     def _build_analyses(
         result: AssistantResult,
+        question: str = "",
     ) -> list[AssistantAnalysis]:
         """Convert internal analyses into public responses."""
 
@@ -257,6 +299,15 @@ class AssistantService:
             limitations = []
             profiles = []
 
+            if analysis.status == "failed":
+                limitations.append(
+                    "This analysis operation failed; no results are available."
+                )
+            elif analysis.status == "unavailable":
+                limitations.append(
+                    "No usable analysis result was returned for this operation."
+                )
+
             if analysis.area is not None:
                 areas.append(
                     SpatialAreaReference(
@@ -283,17 +334,35 @@ class AssistantService:
 
                     if metadata is not None:
                         for area in metadata.areas:
-                            if not any(
-                                existing.area_type == area.area_type
-                                and existing.area_code == area.area_code
-                                for existing in areas
-                            ):
+                            matching_area = next(
+                                (
+                                    index
+                                    for index, existing in enumerate(areas)
+                                    if existing.area_type == area.area_type
+                                    and existing.area_code == area.area_code
+                                ),
+                                None,
+                            )
+                            if matching_area is None:
                                 areas.append(area)
+                            elif (
+                                areas[matching_area].name is None
+                                and area.name is not None
+                            ):
+                                areas[matching_area] = area
 
                         metrics = list(metadata.metrics)
                         layers = list(metadata.feature_refs)
                         profiles = metadata.map_profiles
                         limitations = list(metadata.limitations)
+
+            scope_label = None
+            if areas:
+                scope_label = ", ".join(
+                    area.name or area.area_code for area in areas
+                )
+            elif explicitly_strip_wide(question):
+                scope_label = "Gaza Strip"
 
             analyses.append(
                 AssistantAnalysis(
@@ -301,14 +370,84 @@ class AssistantService:
                     map_profiles=profiles,
                     tool_name=analysis.tool_name,
                     status=analysis.status,
+                    scope_label=scope_label,
                     areas=areas,
                     metrics=metrics,
+                    records=AssistantService._build_analysis_records(
+                        analysis
+                    ),
                     layers=layers,
                     limitations=limitations,
                 )
             )
 
         return analyses
+
+    @staticmethod
+    def _build_analysis_records(analysis) -> list[dict]:
+        """Expose scalar result rows without returning geometry or raw payloads."""
+
+        if analysis.status != "available" or not isinstance(
+            analysis.result, dict
+        ):
+            return []
+
+        def scalar(value):
+            if value is None or type(value) in (str, int, bool):
+                return True
+            return type(value) is float and isfinite(value)
+
+        def flatten(record):
+            output = {}
+            for key, value in record.items():
+                if scalar(value):
+                    output[key] = value
+                elif isinstance(value, dict) and key in {
+                    "attributes",
+                    "related_area",
+                    "nearest_facility",
+                }:
+                    for child_key, child_value in value.items():
+                        if scalar(child_value):
+                            output[f"{key}_{child_key}"] = child_value
+            return output
+
+        payload = analysis.result
+        rows = payload.get("results")
+        if isinstance(rows, list):
+            return [
+                values
+                for row in rows
+                if isinstance(row, dict)
+                and (values := flatten(row))
+            ]
+
+        if analysis.tool_name == "get_road_damage":
+            records = []
+            for grouping in ("by_road_type", "by_damage_code"):
+                rows = payload.get(grouping)
+                if not isinstance(rows, list):
+                    continue
+                for row in rows:
+                    if isinstance(row, dict):
+                        values = flatten(row)
+                        if values:
+                            records.append({
+                                "record_group": grouping,
+                                **values,
+                            })
+            return records
+
+        rows = payload.get("clusters")
+        if isinstance(rows, list):
+            return [
+                values
+                for row in rows
+                if isinstance(row, dict)
+                and (values := flatten(row))
+            ]
+
+        return []
 
 
     @staticmethod

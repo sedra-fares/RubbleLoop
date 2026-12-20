@@ -195,7 +195,7 @@ def test_non_geographic_tool_unchanged():
     [
         ("resolved", False),
         ("ambiguous", True),
-        ("not_found", True),
+        ("not_found", False),
         ("unexpected_status", True),
         (None, True),
     ],
@@ -229,6 +229,15 @@ def test_missing_resolution_status():
     result = ToolResult(
         name="resolve_location",
         result={},
+    )
+
+    assert requires_geographic_clarification(result)
+
+
+def test_missing_resolution_payload_requires_clarification():
+    result = ToolResult(
+        name="resolve_location",
+        result=None,
     )
 
     assert requires_geographic_clarification(result)

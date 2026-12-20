@@ -365,12 +365,16 @@ def test_explicit_scope_added(setup):
 
 
 @pytest.mark.parametrize(
-    "status",
-    ["ambiguous", "not_found"],
+    "status, expected_clarification",
+    [
+        ("ambiguous", True),
+        ("not_found", False),
+    ],
 )
 def test_unresolved_location_blocks_later_tools(
     setup,
     status,
+    expected_clarification,
 ):
     assistant, provider, client, _ = setup
 
@@ -395,6 +399,10 @@ def test_unresolved_location_blocks_later_tools(
     assert "Geographic resolution is incomplete" in (
         result.tool_results[1].result["error"]
     )
+    assert result.validation.requires_clarification is expected_clarification
+    if status == "not_found":
+        assert "location was not found" in result.answer
+        assert not result.validation.has_evidence
 
 
 def test_ambiguity_blocks_same_round_tools(setup):
@@ -1302,7 +1310,7 @@ def test_unresolved_context_blocks_next_turn(setup):
         result.tool_results[0].result["error"]
     )
 
-    assert context.geographic_context.status == "unresolved"
+    assert context.geographic_context.status == "ambiguous"
 
 
 def test_geographic_clarification_recovery(setup):
@@ -2169,7 +2177,7 @@ def test_contextual_new_location_requests_resolution(setup):
 
     assert result.validation.requires_clarification
     assert not result.validation.has_evidence
-    assert context.geographic_context.status == "unresolved"
+    assert context.geographic_context.status == "ambiguous"
     assert context.geographic_context.active_area is None
 
     client.call_tool.assert_called_once()
@@ -2245,6 +2253,41 @@ def test_orchestrator_detects_partial_analysis_coverage(setup):
         "Only partial analysis coverage was obtained."
         in result.validation.warnings
     )
+
+
+def test_orchestrator_does_not_infer_factory_suitability_from_debris(setup):
+    assistant, provider, client, session = setup
+
+    provider.generate_with_tools.side_effect = [
+        model_response(calls=[statistics_call()]),
+        model_response(
+            text="A suitable factory site is Area X."
+        ),
+    ]
+    client.call_tool.return_value = {
+        "total_known_debris_tonnes": 5000,
+    }
+
+    result = asyncio.run(
+        assistant.ask(
+            "Where is a suitable site for a debris recycling factory?"
+        )
+    )
+
+    assert result.analysis_coverage.status == "partial"
+    assert result.analysis_coverage.missing_requirements == (
+        "factory_siting",
+    )
+    assert "Area X" not in result.answer
+    assert "do not assess recycling-factory" in result.answer
+    assert result.validation.is_valid
+    assert result.validation.has_evidence
+    assert (
+        "Factory or recycling-site suitability is not assessed "
+        "by the available tools."
+        in result.validation.warnings
+    )
+
 
 def test_orchestrator_ordinary_chat_has_no_analyses(setup):
     assistant, provider, client, session = setup

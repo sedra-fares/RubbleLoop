@@ -55,3 +55,14 @@ def test_official_overview_preserves_zero_and_population_scope():
     ]})
     assert [c[2] for c in cards] == [0, None, None, 12]
     assert "mapped zones only" in cards[-1][3]
+
+
+def test_combined_delivery_keeps_each_profile_and_reference_pair():
+    reply = scenarios()["multiple_analyses"]
+    all_areas, all_layers, sources, warnings, focus = delivery_selection(reply, None)
+    groups = reply["workspace"]["groups"]
+    first = delivery_selection(reply, groups[0]["analysis_id"])
+    second = delivery_selection(reply, groups[1]["analysis_id"])
+    assert all_layers == first[1] + second[1]
+    assert all(area in all_areas for area in first[0] + second[0])
+    assert focus and sources and not warnings

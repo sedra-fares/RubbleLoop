@@ -145,6 +145,16 @@ def results_panel(metrics, rows, mode, view, visualization, tools, ready, detail
     with st.container(key="rl_results"):
         if groups and any(g["status"] != "available" for g in groups):
             st.caption(" · ".join(group_label(g) for g in groups if g["status"] != "available"))
+        if any(
+            "first 5,000 road segments" in limitation.casefold()
+            for group in groups
+            for limitation in group.get("limitations", [])
+        ):
+            st.warning(
+                "The map shows only the first 5,000 road segments. "
+                "This subset is not complete or statistically representative; "
+                "aggregate statistics cover all road segments."
+            )
         for warning in view.warnings:
             st.caption(warning)
         tabs = st.tabs(["Statistics", "Charts", "Priority ranking" if priority else "Feature details", "Sources"])
@@ -165,33 +175,63 @@ def results_panel(metrics, rows, mode, view, visualization, tools, ready, detail
                 show_chart([row for row in rows[:10] if row["Known debris (tonnes)"] is not None],
                            "Cluster", "Known debris (tonnes)")
             else:
-                for unit in dict.fromkeys(unit for _, _, value, unit in metrics if value is not None):
-                    data = [{"Measure": label, "Value": value} for _, label, value, metric_unit in metrics
-                            if metric_unit == unit and value is not None]
+                chart_groups = {}
+                for metric in visualization.get("metrics", []):
+                    comparison_group = metric.get("comparison_group")
+                    value = metric.get("value")
+                    unit = metric.get("unit")
+                    if (
+                        isinstance(comparison_group, str)
+                        and isinstance(unit, str)
+                        and type(value) in (int, float)
+                    ):
+                        chart_groups.setdefault(
+                            (comparison_group, unit),
+                            [],
+                        ).append(metric)
+                charts_shown = False
+                for (comparison_group, unit), group_metrics in chart_groups.items():
+                    data = [
+                        {"Measure": metric["label"], "Value": metric["value"]}
+                        for metric in group_metrics
+                    ]
                     if len(data) >= 2:
-                        st.caption(unit)
+                        st.caption(f"{comparison_group.replace('_', ' ').capitalize()} · {unit}")
                         show_chart(data, "Measure", "Value")
-                if not any(sum(metric[3] == unit and metric[2] is not None for metric in metrics) >= 2
-                           for unit in {metric[3] for metric in metrics}):
-                    st.info("No comparable same-unit values are available.")
+                        charts_shown = True
+                if not charts_shown:
+                    st.info("No comparable same-meaning measurements are available.")
         with tabs[2]:
             if coverage:
                 st.caption(coverage)
             if groups:
                 st.html(results_table([{
                     "Analysis": g["id"], "Tool": g["tool"], "Status": g["status"],
-                    "Scope": ", ".join(a.get("name") or a["area_code"] for a in g["areas"]) or "Not supplied",
+                    "Scope": g.get("scope_label")
+                    or ", ".join(a.get("name") or a["area_code"] for a in g["areas"])
+                    or "Not supplied",
                     "Metrics": len(g["metrics"]), "Layer references": len(g["layers"]),
                     "Limitations": " · ".join(g.get("limitations", [])),
                 } for g in groups], "Analysis groups"))
             if details:
                 st.caption(details["label"])
                 st.html(results_table(details["criteria"], "Selected analysis details"))
-            if rows or view.rows:
-                st.html(results_table(rows or view.rows, "Priority ranking" if priority else "Feature details"))
+            analysis_rows = []
+            for row in visualization.get("records", []):
+                analysis_id = row.get("_analysis_id")
+                detail = {
+                    key: value for key, value in row.items()
+                    if key != "_analysis_id"
+                }
+                if isinstance(analysis_id, str):
+                    detail = {"Analysis": analysis_id, **detail}
+                analysis_rows.append(detail)
+            display_rows = rows or analysis_rows or view.rows
+            if display_rows:
+                st.html(results_table(display_rows, "Priority ranking" if priority else "Feature details"))
             if mode == EXPLORE:
                 st.caption("Select a feature on the map to inspect its attributes. Intersecting features retain their original geometry.")
-            if not (rows or view.rows or view.warnings or groups):
+            if not (display_rows or view.warnings or groups):
                 st.info("No feature details are available.")
         with tabs[3]:
             for source in sources:
@@ -315,7 +355,7 @@ def show_workspace(client, connected, labels):
                     official = isinstance(active, dict) and "workspace" in active
                     if len(groups) > 1:
                         names = {g["id"]: group_label(g) for g in groups}
-                        choices = list(names) if official else [None, *names]
+                        choices = [None, *names]
                         chosen = remember(st.selectbox, f"rl_analysis_{len(turns)}", "Assistant analysis",
                                           choices, format_func=lambda k: names.get(k, "All analyses"))
                     elif official and groups:

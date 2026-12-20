@@ -1,6 +1,7 @@
 """LLM-010. Synthetic codes/measurements are fixture labels, never official data."""
 
 from contextlib import asynccontextmanager
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -16,6 +17,14 @@ from rubbleloop.llm.response_validation import is_analytical_evidence
 from rubbleloop.llm.session_manager import SessionManager
 from rubbleloop.llm.spatial_routing import get_candidate_tools
 from rubbleloop.mcp_server.server import mcp
+from rubbleloop.mcp_server.spatial_output import spatial_result
+from rubbleloop.mcp_server.schemas import (
+    BuildingDamageOutput,
+    DebrisByAreaOutput,
+    DebrisStatisticsOutput,
+    NearbyFeaturesOutput,
+    PopulationExposureOutput,
+)
 
 
 class SyntheticClient(RubbleLoopMCPClient):
@@ -30,6 +39,7 @@ class SyntheticClient(RubbleLoopMCPClient):
         return [t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in tools]
 
     async def call_tool(self, session, tool_name, arguments):
+        self.calls.append((tool_name, arguments))
         name, args, value = self.pending.pop(0)
         assert (name, args) == (tool_name, arguments)
         if value is None:
@@ -50,11 +60,23 @@ def chat(monkeypatch):
     client = SyntheticClient()
     service = AssistantService(assistant=RubbleLoopOrchestrator(provider, client),
                                session_manager=SessionManager(max_turns=2))
+    service.last_exception = None
+    original_ask = service._assistant.ask
+
+    async def record_exception(*args, **kwargs):
+        try:
+            return await original_ask(*args, **kwargs)
+        except Exception as error:
+            service.last_exception = error
+            raise
+
+    service._assistant.ask = record_exception
     monkeypatch.setattr(assistant, "get_assistant_service", lambda: service)
     api = TestClient(main.app)
 
     def ask(question, steps, session=None, answer="Synthetic answer", rejected=(), requested=None):
         client.pending = list(steps)
+        client.calls = []
         calls = tuple(ToolCall(name, args) for name, args, _ in steps) + rejected
         if requested is not None:
             calls = requested
@@ -62,12 +84,16 @@ def chat(monkeypatch):
             ([response(calls)] if calls else []) + [response(text=answer)]
         )
         result = api.post("/assistant/ask", json={"question": question, "session_id": session})
-        assert result.status_code == 200, result.text
+        assert result.status_code == 200, (
+            f"{result.text}; underlying={service.last_exception!r}"
+        )
         assert not client.pending
         return result.json()
 
     ask.api = api
     ask.provider = provider
+    ask.client = client
+    ask.service = service
     return ask
 
 
@@ -91,6 +117,77 @@ POP = ("get_population_exposure", {}, {"results": [{"estimated_population": 7}]}
 PRIORITY = ("get_priority_ranking", {}, {"results": [{"final_priority_score": 45}]})
 RESIDENTIAL = ("get_residential_exposure", {}, {"results": [{"exposed_site_count": 2}]})
 HOT = ("get_debris_clusters", {"eps": 150, "min_samples": 3}, {"cluster_count": 2})
+
+
+def structured_multi_analysis_steps():
+    debris = spatial_result(DebrisStatisticsOutput, {
+        "layer": "unep_debris_gaza",
+        "crs": "EPSG:4326",
+        "total_cells": 1,
+        "known_cells": 1,
+        "missing_cells": 0,
+        "zero_cells": 0,
+        "positive_cells": 1,
+        "partially_outside_boundary_cells": 0,
+        "total_known_debris_tonnes": 12.0,
+        "mean_debris_tonnes": 12.0,
+        "median_debris_tonnes": 12.0,
+        "std_debris_tonnes": 0.0,
+        "min_debris_tonnes": 12.0,
+        "max_debris_tonnes": 12.0,
+        "percentiles": {"25": 12.0, "50": 12.0, "75": 12.0},
+    }).model_dump(mode="json")
+    buildings = spatial_result(BuildingDamageOutput, {
+        "source": "UNOSAT",
+        "group_by": "damage_class",
+        "area_name": None,
+        "total_recorded_features_gaza": 2,
+        "selected_feature_count": 2,
+        "results": [
+            {"damage_class": 1, "damage_label": "Destroyed",
+             "building_count": 1, "percentage": 50.0},
+            {"damage_class": 2, "damage_label": "Severely Damaged",
+             "building_count": 1, "percentage": 50.0},
+        ],
+        "limitations": ["Fixture statistics only."],
+    }).model_dump(mode="json")
+    population = spatial_result(PopulationExposureOutput, {
+        "source": "WorldPop 2025 and OSM",
+        "osm_id": None,
+        "unit": "estimated people",
+        "summary": {
+            "layer": "residential_areas_gaza",
+            "population_raster_crs": "EPSG:4326",
+            "zonal_method": "pixel_center",
+            "sensitivity_method": "all_touched",
+            "total_residential_zones": 2,
+            "total_estimated_population": 15.0,
+            "all_touched_total_estimated_population": 18.0,
+        },
+        "returned_areas": 2,
+        "results": [
+            {
+                "osm_id": "zone-a", "name": "Area A", "fclass": "residential",
+                "estimated_population": 7.0, "valid_pixel_count": 1,
+                "zero_population_pixel_count": 0, "nodata_pixel_count": 0,
+                "all_touched_estimated_population": 8.0,
+                "all_touched_valid_pixel_count": 1,
+            },
+            {
+                "osm_id": "zone-b", "name": "Area B", "fclass": "residential",
+                "estimated_population": 8.0, "valid_pixel_count": 1,
+                "zero_population_pixel_count": 0, "nodata_pixel_count": 0,
+                "all_touched_estimated_population": 10.0,
+                "all_touched_valid_pixel_count": 1,
+            },
+        ],
+        "limitations": ["Fixture estimates only."],
+    }).model_dump(mode="json")
+    return [
+        ("get_debris_statistics", {}, debris),
+        ("get_building_damage", {}, buildings),
+        ("get_population_exposure", {}, population),
+    ]
 
 
 @pytest.mark.parametrize("payload", [
@@ -157,7 +254,7 @@ SCENARIOS = [
      [("get_locality_priority_comparison", {}, {"results": [{"mean_priority_score": 40}]})], "complete"),
     ("Show schools near debris", "اعرض المدارس قرب الركام",
      [("find_nearby_features", {"target_layer": "critical_facility_points_gaza"},
-       {"matched_features": 0})], "undetermined"),
+       {"matched_features": 0})], "complete"),
     ("Show debris and damaged buildings", "اعرض الركام والمباني المتضررة",
      [TOTAL, ("get_building_damage", {}, None)], "partial"),
 ]
@@ -200,6 +297,203 @@ def test_bilingual_flow(chat, language, english, arabic, steps, coverage):
         assert data["visualization"] is None and data["workspace"] is None
 
 
+def test_gaza_multi_analysis_delivers_independent_spatial_results(chat):
+    question = (
+        "Analyze debris quantities, building damage and residential "
+        "population exposure across Gaza."
+    )
+    candidates = get_candidate_tools(question)
+    assert "get_population_exposure" in candidates
+    assert "get_population_near_debris" not in candidates
+
+    data = chat(
+        question,
+        structured_multi_analysis_steps(),
+        answer="The requested Gaza-wide analyses are available.",
+    )
+
+    assert data["analysis_coverage"]["status"] == "complete"
+    assert [analysis["tool_name"] for analysis in data["analyses"]] == [
+        "get_debris_statistics",
+        "get_building_damage",
+        "get_population_exposure",
+    ]
+    assert all(analysis["status"] == "available" for analysis in data["analyses"])
+    assert all(analysis["metrics"] for analysis in data["analyses"])
+    assert [analysis["scope_label"] for analysis in data["analyses"]] == [
+        "Gaza Strip", "Gaza Strip", "Gaza Strip",
+    ]
+    assert data["analyses"][2]["layers"][0]["layer_name"] == (
+        "residential_population_exposure"
+    )
+    assert len(data["analyses"][2]["records"]) == 2
+    sources_by_analysis = {
+        group["analysis_id"]: set(group["source_ids"])
+        for group in data["workspace"]["groups"]
+    }
+    assert {"unep", "ocha"} <= sources_by_analysis["analysis-1"]
+    assert {"unosat_buildings"} <= sources_by_analysis["analysis-2"]
+    assert {"osm", "worldpop"} <= sources_by_analysis["analysis-3"]
+    assert data["visualization"]["layers"]
+    assert len(data["visualization"]["metrics"]) >= 5
+
+
+@pytest.mark.parametrize(("question", "answer", "forbidden"), [
+    (
+        "Show residential population exposure across Gaza on a map.",
+        "As a text-based assistant, I cannot display interactive maps.",
+        "cannot display interactive maps",
+    ),
+    (
+        "اعرض تعرض السكان في قطاع غزة على الخريطة.",
+        "بصفتي مساعدًا نصيًا، لا أستطيع عرض الخريطة التفاعلية.",
+        "لا أستطيع",
+    ),
+])
+def test_visualized_result_corrects_text_only_map_claim(
+    chat, question, answer, forbidden
+):
+    result = chat(
+        question,
+        [structured_multi_analysis_steps()[2]],
+        answer=answer,
+    )
+    assert result["visualization"] is not None
+    assert forbidden not in result["answer"].lower()
+    notice = (
+        "تتضمن الاستجابة"
+        if forbidden == "لا أستطيع"
+        else "workspace visualization"
+    )
+    assert notice in result["answer"].lower()
+
+
+def test_maximum_ranking_records_stay_bounded_across_api_and_model_context(chat):
+    rows = [
+        {
+            "neighborhood_code": f"neighborhood-{index}",
+            "Neighbourh": f"Neighborhood {index}",
+            "area_km2": 1.0,
+            "debris_tonnes": float(194 - index),
+            "intersecting_debris_cells": 1,
+            "debris_intersection_area_m2": 1.0,
+            "debris_tonnes_per_km2": float(194 - index),
+        }
+        for index in range(1, 194)
+    ]
+    payload = {
+        "area_type": "neighborhood",
+        "area_code": None,
+        "unit": "metric tonnes",
+        "source": "Synthetic",
+        "method": "Synthetic",
+        "total_available_areas": len(rows),
+        "returned_areas": len(rows),
+        "results": rows,
+        "limitations": [],
+    }
+    structured = spatial_result(DebrisByAreaOutput, payload).model_dump(
+        mode="json"
+    )
+    result = chat(
+        "Rank debris neighborhoods across Gaza",
+        [(
+            "get_debris_by_area",
+            {"area_type": "neighborhood"},
+            structured,
+        )],
+    )
+
+    assert len(result["analyses"][0]["records"]) == 193
+    assert len(json.dumps(result, separators=(",", ":"))) < 250_000
+    model_context = repr(chat.provider.generate_with_tools.call_args_list[-1])
+    assert len(model_context) < 100_000
+
+
+def test_factory_suitability_refusal_preserves_requested_debris_results(chat):
+    question = (
+        "Report total debris quantities and assess a suitable site "
+        "for a recycling factory."
+    )
+    debris_result = structured_multi_analysis_steps()[0]
+    data = chat(
+        question,
+        [debris_result],
+        answer=(
+            "Total debris is 12 metric tonnes.\n"
+            "A suitable factory site is Area X."
+        ),
+    )
+
+    assert data["analysis_coverage"]["status"] == "partial"
+    assert data["analysis_coverage"]["covered_requirements"] == ["debris"]
+    assert data["analysis_coverage"]["missing_requirements"] == [
+        "factory_siting"
+    ]
+    assert "12 metric tonnes" in data["answer"]
+    assert "Area X" not in data["answer"]
+    assert "do not assess recycling-factory" in data["answer"]
+    assert data["analyses"][0]["metrics"]
+
+
+def test_facility_near_debris_uses_supported_proximity_contract(chat):
+    question = "Show healthcare and education facilities exposed to debris."
+    candidates = get_candidate_tools(question)
+    assert "find_nearby_features" in candidates
+    assert "get_cluster_facility_proximity" not in candidates
+
+    payload = spatial_result(
+        NearbyFeaturesOutput,
+        {
+            "source_layer": "unep_debris_gaza",
+            "target_layer": "critical_facility_points_gaza",
+            "distance_m": 500.0,
+            "total_target_features": 2,
+            "matched_features": 1,
+            "returned_features": 1,
+            "results": [{
+                "osm_id": "facility-a",
+                "name": "Clinic A",
+                "facility_type": "clinic",
+                "facility_category": "healthcare",
+                "distance_m": 25.0,
+            }],
+            "limitations": [
+                "Proximity does not confirm damage, exposure, or safety."
+            ],
+        },
+        native_ids=("1001",),
+    ).model_dump(mode="json")
+    data = chat(
+        question,
+        [(
+            "find_nearby_features",
+            {
+                "target_layer": "critical_facility_points_gaza",
+                "distance_m": 500.0,
+                "limit": 20,
+            },
+            payload,
+        )],
+        answer="Five healthcare facilities are exposed to debris.",
+    )
+
+    assert data["analysis_coverage"]["status"] == "complete"
+    analysis = data["analyses"][0]
+    assert analysis["tool_name"] == "find_nearby_features"
+    assert analysis["status"] == "available"
+    assert analysis["layers"][0]["layer_name"] == (
+        "critical_facility_points_gaza"
+    )
+    assert analysis["metrics"]
+    assert len(analysis["records"]) == 1
+    assert "matched 1 mapped features" in data["answer"]
+    assert "not a measured facility-exposure count" in data["answer"]
+    assert "Five healthcare facilities" not in data["answer"]
+    source_ids = data["workspace"]["groups"][0]["source_ids"]
+    assert {"unep", "osm"} <= set(source_ids)
+
+
 @pytest.mark.parametrize("arabic", [False, True])
 def test_geographic_switch_and_reset(chat, arabic):
     first, same, switch = (("كم كمية الركام في جباليا؟", "وكم عدد السكان هناك؟", "وكمية الركام في رفح؟")
@@ -227,8 +521,106 @@ def test_clarification_blocks_multi_analysis(chat, resolution):
     result = chat("Show debris and population in Gaza", [
         ("resolve_location", {"name": "Gaza"}, resolution)
     ], rejected=(ToolCall(TOTAL[0], {}), ToolCall(POP[0], {})))
-    assert result["validation"]["requires_clarification"]
+    assert result["validation"]["requires_clarification"] is (
+        resolution is None or resolution.get("status") == "ambiguous"
+    )
     assert not result["workspace"] and not result["visualization"]
+    if resolution is not None and resolution.get("status") == "not_found":
+        assert "location was not found" in result["answer"]
+        assert result["analysis_coverage"]["status"] == "unavailable"
+
+
+def test_al_amal_clarification_followup_completes_debris_request(chat):
+    ambiguous = (
+        "resolve_location",
+        {"name": "Al-Amal"},
+        {
+            "status": "ambiguous",
+            "matches": [
+                ranking_area("locality", "deir-al-balah"),
+                ranking_area("locality", "khan-yunis"),
+            ],
+        },
+    )
+    first = chat(
+        "How much debris is in Al-Amal?",
+        [ambiguous],
+        answer="Did you mean Deir Al-Balah or Khan Yunis?",
+    )
+
+    second = chat(
+        "The one in Khan Yunis.",
+        [
+            ("resolve_location", {"name": "khan-yunis", "area_type": "locality"},
+             {"status": "resolved", "matches": [ranking_area("locality", "khan-yunis")]}),
+            local("khan-yunis"),
+        ],
+        session=first["session_id"],
+        answer="Khan Yunis has 0 estimated tonnes in this fixture.",
+        requested=(ToolCall("get_debris_by_area", {"area_type": "locality", "area_code": "khan-yunis"}),),
+    )
+
+    assert first["validation"]["requires_clarification"]
+    assert second["success"]
+    assert second["validation"]["has_evidence"]
+    assert second["analyses"][0]["status"] == "available"
+    assert second["analyses"][0]["areas"][0]["area_code"] == "khan-yunis"
+    assert second["tools_used"] == ["resolve_location", "get_debris_by_area"]
+
+
+def test_failed_location_lookup_can_recover_in_same_request(chat):
+    result = chat(
+        "How much debris is in Jabalia?",
+        [
+            (
+                "resolve_location",
+                {"name": "Jabalia"},
+                {"status": "not_found", "matches": []},
+            ),
+            resolve("Jabalia", "fixture-A"),
+            local("fixture-A"),
+        ],
+        answer="Jabalia has an estimated debris quantity.",
+    )
+
+    assert result["validation"]["has_evidence"]
+    assert result["analyses"][0]["status"] == "available"
+    assert result["analyses"][0]["areas"][0]["area_code"] == "fixture-A"
+    assert [name for name, _ in chat.client.calls] == [
+        "resolve_location",
+        "resolve_location",
+        "get_debris_by_area",
+    ]
+
+
+def test_missing_one_requested_location_does_not_skip_other_resolutions(chat):
+    result = chat(
+        "Compare debris in Jabalia and an unknown place.",
+        [
+            resolve("Jabalia", "fixture-A"),
+            (
+                "resolve_location",
+                {"name": "unknown place"},
+                {"status": "not_found", "matches": []},
+            ),
+        ],
+        rejected=(
+            ToolCall(
+                "get_debris_by_area",
+                {"area_type": "locality", "area_code": "fixture-A"},
+            ),
+        ),
+        answer="The unknown place could not be found.",
+    )
+
+    assert result["success"]
+    assert result["analyses"][0]["status"] == "failed"
+    assert [name for name, _ in chat.client.calls] == [
+        "resolve_location",
+        "resolve_location",
+    ]
+    assert "location was not found" in result["answer"]
+    assert not result["workspace"]
 
 
 def test_neighborhood_switch_and_invalid_calls(chat):
@@ -453,6 +845,49 @@ def test_missing_measurement_leaves_other_analysis_available(chat):
     assert available["status"] == "available"
 
 
+def test_successful_scoped_result_survives_separate_tool_failure(chat):
+    def scoped_result(code, name):
+        return spatial_result(DebrisByAreaOutput, {
+            "area_type": "locality",
+            "area_code": code,
+            "unit": "metric tonnes",
+            "source": "UNEP July 2025",
+            "method": "Fixture method",
+            "total_available_areas": 1,
+            "returned_areas": 1,
+            "results": [{
+                "locality_code": code,
+                "NAMEEN": name,
+                "area_km2": 1.0,
+                "debris_tonnes": 12.0,
+                "intersecting_debris_cells": 1,
+                "debris_intersection_area_m2": 1.0,
+                "debris_tonnes_per_km2": 12.0,
+            }],
+            "limitations": [],
+        }).model_dump(mode="json")
+
+    name, args, _ = local()
+    data = chat(
+        "Compare debris in Jabalia and Rafah.",
+        [
+            resolve(),
+            resolve("Rafah", "fixture-B"),
+            (name, args, scoped_result("fixture-A", "Jabalia")),
+            (name, args | {"area_code": "fixture-B"}, None),
+        ],
+    )
+    assert data["analysis_coverage"]["status"] == "partial"
+    assert [analysis["status"] for analysis in data["analyses"]] == [
+        "available", "failed",
+    ]
+    assert data["analyses"][0]["metrics"]
+    assert data["analyses"][0]["areas"][0]["area_code"] == "fixture-A"
+    assert [group["analysis_id"] for group in data["workspace"]["groups"]] == [
+        "analysis-1",
+    ]
+
+
 @pytest.mark.parametrize("question", ["Show total debris across Gaza", "اعرض إجمالي الركام في قطاع غزة"])
 def test_explicit_strip_scope_survives_supporting_resolution(chat, question):
     result = chat(question, [resolve("Gaza", "fixture-support", "governorate"), TOTAL])
@@ -477,32 +912,124 @@ def ranking_area(kind, code):
                 governorate_code=None, governorate_name=None)
 
 
-def ranking_inputs():
+def ranking_inputs(neighborhood_count=1):
     parent = ranking_area("locality", "city-1")
-    member = ranking_area("neighborhood", "inside-1")
+    members = [
+        ranking_area("neighborhood", f"inside-{index}")
+        for index in range(1, neighborhood_count + 1)
+    ]
     relationship = {
         "selected_area": parent, "related_area_type": "neighborhood",
-        "relationship_type": "spatial_intersection", "total_relationships": 1,
-        "dominant_relationships": 1,
-        "results": [{
-            "related_area": member, "locality_code": "city-1", "neighborhood_code": "inside-1",
-            "intersection_m2": 1.0, "neighborhood_area_m2": 2.0,
-            "neighborhood_share_pct": 50.0, "is_dominant": True,
-        }],
+        "relationship_type": "spatial_intersection",
+        "total_relationships": len(members),
+        "dominant_relationships": len(members),
+        "results": [
+            {
+                "related_area": member,
+                "locality_code": "city-1",
+                "neighborhood_code": member["area_code"],
+                "intersection_m2": 1.0,
+                "neighborhood_area_m2": 2.0,
+                "neighborhood_share_pct": 50.0,
+                "is_dominant": True,
+            }
+            for member in members
+        ],
         "limitations": [],
     }
+    rows = [
+        dict(
+            neighborhood_code="outside-1",
+            Neighbourh="outside-1",
+            area_km2=1.0,
+            debris_tonnes=900.0,
+            intersecting_debris_cells=1,
+            debris_intersection_area_m2=1.0,
+            debris_tonnes_per_km2=900.0,
+        ),
+        *[
+            dict(
+                neighborhood_code=member["area_code"],
+                Neighbourh=member["area_code"],
+                area_km2=1.0,
+                debris_tonnes=float(100 - index),
+                intersecting_debris_cells=1,
+                debris_intersection_area_m2=1.0,
+                debris_tonnes_per_km2=float(100 - index),
+            )
+            for index, member in enumerate(members)
+        ],
+    ]
     full = {
         "area_type": "neighborhood", "area_code": None, "unit": "metric tonnes",
-        "source": "Synthetic", "method": "Synthetic", "total_available_areas": 2,
-        "returned_areas": 2, "limitations": [],
-        "results": [
-            dict(neighborhood_code=code, Neighbourh=code, area_km2=1.0, debris_tonnes=tonnes,
-                 intersecting_debris_cells=1, debris_intersection_area_m2=1.0,
-                 debris_tonnes_per_km2=tonnes)
-            for code, tonnes in [("outside-1", 900.0), ("inside-1", 10.0)]
-        ],
+        "source": "Synthetic", "method": "Synthetic",
+        "total_available_areas": len(rows),
+        "returned_areas": len(rows), "limitations": [],
+        "results": rows,
     }
     return relationship, full
+
+
+def test_bilingual_locality_followup_ranks_top_five_on_map(chat):
+    first = chat(
+        "How much debris is in Jabalia?",
+        [resolve("Jabalia", "city-1"), local("city-1")],
+        answer="Jabalia has an estimated debris quantity.",
+    )
+    relationship, full = ranking_inputs(neighborhood_count=5)
+    steps = [
+        (
+            "get_area_relationships",
+            {"area_type": "locality", "area_code": "city-1"},
+            relationship,
+        ),
+        (
+            "get_debris_by_area",
+            {"area_type": "neighborhood", "limit": 193},
+            full,
+        ),
+    ]
+
+    second = chat(
+        "Which neighborhood in this area has the highest estimated debris quantity?",
+        steps,
+        session=first["session_id"],
+        requested=(
+            ToolCall(
+                "get_debris_by_area",
+                {"area_type": "neighborhood", "limit": 1},
+            ),
+        ),
+        answer="inside-1 has the highest estimated debris quantity.",
+    )
+    third = chat(
+        "طيب اعرضلي أعلى 5 أحياء فيها ركام بنفس المنطقة على الخريطة.",
+        steps,
+        session=first["session_id"],
+        requested=(
+            ToolCall(
+                "get_debris_by_area",
+                {"area_type": "neighborhood", "limit": 5},
+            ),
+        ),
+        answer="Here are the five highest-ranked neighborhoods.",
+    )
+
+    assert second["analyses"][0]["status"] == "available"
+    assert third["analyses"][0]["status"] == "available"
+    assert third["analysis_coverage"]["status"] == "complete"
+    areas = third["analyses"][0]["areas"]
+    assert ("locality", "city-1") in {
+        (area["area_type"], area["area_code"]) for area in areas
+    }
+    assert {
+        area["area_code"] for area in areas
+        if area["area_type"] == "neighborhood"
+    } == {f"inside-{index}" for index in range(1, 6)}
+    assert len(third["analyses"][0]["records"]) == 5
+    assert third["workspace"]["groups"][0]["map_action"] == "focus_results"
+    assert len(third["workspace"]["groups"][0]["areas"]) == 6
+    assert third["analyses"][0]["metrics"]
 
 
 @pytest.mark.parametrize("question", [
@@ -560,3 +1087,87 @@ def test_locality_ranking_with_failed_relationships_never_calls_global_tool(chat
     ))
     assert result["analyses"][0]["status"] == "failed"
     assert not result["workspace"]
+
+
+def test_realistic_al_amal_candidate_choice_resolves_code_before_analysis(chat):
+    candidates = [
+        {**ranking_area("neighborhood", "2650583"), "name_en": "Al Amal",
+         "governorate_name": "Deir al Balah"},
+        {**ranking_area("neighborhood", "27002104"), "name_en": "Al Amal",
+         "governorate_name": "Khan Yunis"},
+    ]
+    first = chat("How much debris is in Al-Amal neighborhood?", [
+        ("resolve_location", {"name": "Al-Amal", "area_type": "neighborhood"},
+         {"status": "ambiguous", "matches": candidates})
+    ])
+    second = chat("The one in Khan Yunis.", [
+        ("resolve_location", {"name": "27002104", "area_type": "neighborhood"},
+         {"status": "resolved", "matches": [candidates[1]]}),
+        local("27002104", "neighborhood"),
+    ], session=first["session_id"], requested=(
+        ToolCall("get_debris_by_area", {"area_type": "neighborhood", "area_code": "27002104"}),
+    ))
+    assert second["success"] and second["validation"]["has_evidence"]
+    assert second["analyses"][0]["areas"][0]["area_code"] == "27002104"
+    assert second["workspace"]["groups"][0]["areas"][0]["status"] == "ready"
+
+
+def test_residential_population_request_executes_missing_measurement_after_text_only_response(chat):
+    chat.client.pending = [POP]
+    chat.client.calls = []
+    chat.provider.generate_with_tools.side_effect = [
+        response(text="I can provide population information."),
+        response(text="Synthetic population exposure result."),
+    ]
+    result = chat.api.post("/assistant/ask", json={
+        "question": "Analyze residential population exposure across the Gaza Strip."
+    }).json()
+    assert result["success"] and result["tools_used"] == ["get_population_exposure"]
+    assert not chat.client.pending
+    contents = chat.provider.generate_with_tools.call_args.args[0]
+    assert not any(part.function_call or part.function_response
+                   for content in contents for part in content.parts)
+    assert any("Application-executed MCP evidence" in (part.text or "")
+               for content in contents for part in content.parts)
+
+
+def test_arabic_top_five_executes_when_provider_only_restates_history(chat):
+    sid = chat("How much debris is in Jabalia?", [resolve(), local()])["session_id"]
+    relations, full = ranking_inputs()
+    # Use the existing synthetic locality fixture as the verified context.
+    relations["selected_area"]["area_code"] = "fixture-A"
+    for row in relations["results"]:
+        row["locality_code"] = "fixture-A"
+    chat.client.pending = [
+        ("get_area_relationships", {"area_type": "locality", "area_code": "fixture-A"}, relations),
+        ("get_debris_by_area", {"area_type": "neighborhood", "limit": 193}, full),
+    ]
+    chat.provider.generate_with_tools.side_effect = [
+        response(text="Historical result."),
+        response(text="Fresh neighborhood ranking."),
+    ]
+    result = chat.api.post("/assistant/ask", json={
+        "question": "طيب اعرضلي أعلى 5 أحياء فيها ركام بنفس المنطقة على الخريطة.",
+        "session_id": sid,
+    }).json()
+    assert result["success"] and result["validation"]["has_evidence"]
+    assert result["analyses"][0]["records"]
+    assert not chat.client.pending
+
+
+def test_locality_code_is_never_executed_as_a_neighborhood_code(chat):
+    sid = chat("How much debris is in Jabalia?", [resolve(), local()])["session_id"]
+    relations, full = ranking_inputs()
+    relations["selected_area"]["area_code"] = "fixture-A"
+    for row in relations["results"]:
+        row["locality_code"] = "fixture-A"
+    result = chat("Which neighborhood in this area has the most debris?", [
+        ("get_area_relationships", {"area_type": "locality", "area_code": "fixture-A"}, relations),
+        ("get_debris_by_area", {"area_type": "neighborhood", "limit": 193}, full),
+    ], session=sid, requested=(ToolCall("get_debris_by_area", {
+        "area_type": "neighborhood", "area_code": "fixture-A", "limit": 1,
+    }),))
+    assert result["success"] and result["validation"]["has_evidence"]
+    assert all(not (name == "get_debris_by_area" and args.get("area_code") == "fixture-A")
+               for name, args in chat.client.calls)
+    assert len(result["analyses"][0]["records"]) == 1

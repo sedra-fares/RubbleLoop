@@ -8,6 +8,7 @@ from rubbleloop.llm.provider import ToolCall, ToolResult
 from rubbleloop.llm.multiple_analysis import (
     AnalysisArea,
     AnalysisCoverage,
+    AnalysisResult,
     AnalysisRequirement,
     apply_partial_analysis_notice,
     build_analysis_requirements,
@@ -69,6 +70,26 @@ def test_classify_analysis_status(
 
 def test_empty_analysis_collection():
     assert collect_analysis_results((), ()) == ()
+
+
+def test_factory_siting_is_not_covered_by_debris_analysis():
+    question = "Where is a suitable site for a debris recycling factory?"
+    requirements = build_analysis_requirements(question)
+    analyses = (
+        AnalysisResult(
+            analysis_id="analysis-1",
+            tool_name="get_debris_statistics",
+            arguments={},
+            status="available",
+            result={"total_known_debris_tonnes": 5000},
+        ),
+    )
+
+    coverage = evaluate_analysis_coverage(analyses, requirements)
+
+    assert coverage.status == "partial"
+    assert "debris" in coverage.covered_requirements
+    assert "factory_siting" in coverage.missing_requirements
 
 
 def test_collect_single_analysis():
@@ -1169,6 +1190,30 @@ def test_zero_value_covers_requirement():
         (
             "Show population near debris",
             set(),
+        ),
+        (
+            "Which residential areas should be prioritized?",
+            {"priority"},
+        ),
+        (
+            "Show priority rankings based on building damage, debris, and population.",
+            {"priority"},
+        ),
+        (
+            "Show priority rankings, building damage, and debris quantities.",
+            {"buildings", "debris", "priority"},
+        ),
+        (
+            "Show priorities and exposure in residential areas.",
+            {"priority", "residential"},
+        ),
+        (
+            "اعرض المناطق التي يجب إعطاؤها الأولوية",
+            {"priority"},
+        ),
+        (
+            "اعرض أولويات المناطق السكنية بناء على أضرار المباني والركام.",
+            {"priority"},
         ),
         (
             "Show facilities near debris clusters",

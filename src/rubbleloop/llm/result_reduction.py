@@ -118,7 +118,8 @@ def reduce_tool_result(
     payload = deepcopy(tool_result.result)
     # Display hints are consumed from the original result by the assistant service.
     if isinstance(payload, dict) and isinstance(payload.get("spatial_metadata"), dict):
-        payload["spatial_metadata"].pop("map_profiles", None)
+        metadata = payload["spatial_metadata"]
+        metadata.pop("map_profiles", None)
 
     if tool_result.is_error:
         return ToolResult(
@@ -129,6 +130,19 @@ def reduce_tool_result(
         )
 
     reduction_notes = []
+
+    if isinstance(payload, dict):
+        metadata = payload.get("spatial_metadata")
+        references = metadata.get("feature_refs") if isinstance(metadata, dict) else None
+        if isinstance(references, list):
+            for reference in references:
+                ids = reference.get("feature_ids") if isinstance(reference, dict) else None
+                if isinstance(ids, list) and len(ids) > max_records:
+                    reference["feature_ids"] = ids[:max_records]
+                    reduction_notes.append(
+                        f"Only {max_records} of {len(ids)} spatial feature "
+                        "identifiers are included in the LLM view."
+                    )
 
     without_geometry = _remove_geometry(payload)
 

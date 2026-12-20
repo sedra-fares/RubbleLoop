@@ -84,6 +84,13 @@ _RAW = {
     ]),
 }
 _DERIVED = {
+    "road_damage_proximity": ("Road damage and building proximity", [
+        _attr("road_type", "Road type"),
+        _attr("road_damage_code", "Reported damage code"),
+        _attr("road_length_m", "Geometry-derived road length", "continuous", "metres"),
+        _attr("nearby_building_count", "Building assessment features within search radius",
+              "integer", "records"),
+    ]),
     "debris_hotspots": ("DBSCAN hotspots", [
         _attr("cell_count", "Cluster cells", "integer", "cells"),
         _attr("total_debris_tonnes", "Known debris total", "continuous", "metric tonnes"),
@@ -105,7 +112,7 @@ def layer_profile(name: str, index: int, truncated: bool | None = None) -> Layer
         origin = "raw"
     elif name in _DERIVED:
         label, fields = _DERIVED[name]
-        geometry = _POLYGONS
+        geometry = _LINES if name == "road_damage_proximity" else _POLYGONS
         origin = "derived"
     else:
         return None

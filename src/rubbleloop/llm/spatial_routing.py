@@ -6,8 +6,54 @@ from rubbleloop.llm.provider import ToolResult
 from rubbleloop.llm.response_validation import is_usable_evidence
 from rubbleloop.llm.error_handling import detect_language
 from rubbleloop.llm.geographic_guard import (
+    blocks_geographic_analysis,
     requires_geographic_clarification,
 )
+
+
+PRIORITY_CRITERIA_PATTERN = re.compile(
+r"\b(?:based on|considering|using|weighted by|according to)\b|"
+r"بناءً على|بناء على|استناداً إلى|استنادا إلى|حسب|وفقاً لـ|وفقا لـ",
+re.IGNORECASE,
+)
+
+INDEPENDENT_RESIDENTIAL_PATTERN = re.compile(
+r"\b(?:exposure|distribution|boundaries|boundary|map)\b|"
+r"التعرض|توزيع|حدود|الخريطة",
+re.IGNORECASE,
+)
+
+FACTORY_PATTERN = re.compile(
+    r"\b(?:fact(?:ory|ories)|industrial sites?|recycling plants?|"
+    r"waste processing plants?|recycling facilities|processing facilities)\b|"
+    r"مصنع(?:ة|ين|ات)?|مصانع|معمل(?:ة|ين|ات)?|معامل|"
+    r"منشآت صناعية|مرافق تدوير",
+    re.IGNORECASE,
+)
+
+FACTORY_SITING_PATTERN = re.compile(
+    r"\b(?:suitab|feasib|site selection|establish|build|construct|"
+    r"recommend)\w*\b|"
+    r"ملائم|مناسب|جدوى|إنشاء|انشاء|بناء|اختيار موقع",
+    re.IGNORECASE,
+)
+
+INDEPENDENT_REQUEST_PATTERN = re.compile(
+    r"\b(?:and also|also provide|also show|also calculate|additionally|"
+    r"in addition|plus|as well as)\b|وكذلك|بالإضافة إلى|اضافة إلى|"
+    r"أيضاً|أيضا|كمان",
+    re.IGNORECASE,
+)
+
+UNSUPPORTED_FACTORY_CLAIM_PATTERN = re.compile(
+    r"\b(?:fact(?:ory|ories)|recycling plants?|industrial sites?|"
+    r"waste processing plants?|recycling facilities|processing facilities|"
+    r"suitab\w*|feasib\w*|recommend\w*|choose|select)\b|"
+    r"مصنع(?:ة|ين|ات)?|مصانع|منشأة صناعية|مرافق تدوير|"
+    r"ملائم|مناسب|جدوى|أوصي|اوصي|اختيار موقع",
+    re.IGNORECASE,
+)
+
 
 SPATIAL_INTENT_PATTERNS = {
     "debris": (
@@ -31,7 +77,8 @@ SPATIAL_INTENT_PATTERNS = {
         r"تجمعات الركام|بؤر الركام|عناقيد",
     ),
     "priority": (
-        r"\b(priorit(?:y|ies|ize|ise)|ranking)\b",
+        r"\b(priorit(?:y|ies|iz(?:e|ed|ing|ation)|is(?:e|ed|ing|ation))|"
+        r"rank(?:ing|ed|ings?))\b",
         r"أولوية|اولوية|أولويات|اولويات",
     ),
     "facilities": (
@@ -44,13 +91,63 @@ SPATIAL_INTENT_PATTERNS = {
     ),
     "proximity": (
         r"\b(near|nearby|proximity|within|distance)\b",
+        r"\b(?:exposed to|exposure to)\s+(?:the )?(?:debris|rubble)\b",
         r"بالقرب|قرب|مسافة|محيط",
+        r"معرض(?:ة|ون|ات)?\s+للركام|التعرض\s+للركام",
     ),
     "geography": (
         r"\b(boundar(?:y|ies)|location|geometry|where)\b",
         r"حدود|موقع|أين|اين",
     ),
 }
+
+
+def is_factory_siting_request(question: str) -> bool:
+    """Identify factory and recycling-site suitability requests."""
+
+    return bool(
+        FACTORY_PATTERN.search(question)
+        and FACTORY_SITING_PATTERN.search(question)
+    )
+
+
+def factory_siting_unavailable_message(question: str) -> str:
+    """Explain that available analyses cannot assess industrial-site suitability."""
+
+    if detect_language(question) == "ar":
+        return (
+            "الأدوات المكانية المتاحة لا تقيّم ملاءمة مواقع مصانع "
+            "إعادة التدوير أو المنشآت الصناعية. كميات الركام أو القرب "
+            "منه لا تكفي لإثبات الجدوى البيئية أو سلامة الوصول أو "
+            "الملاءمة التشغيلية، لذلك لا يمكن التوصية بموقع."
+        )
+
+    return (
+        "The available spatial tools do not assess recycling-factory "
+        "or industrial-site suitability. Debris quantities or proximity "
+        "alone cannot establish environmental feasibility, safe access, "
+        "or operational suitability, so no site recommendation can be made."
+    )
+
+
+def guard_factory_siting_answer(
+    question: str,
+    answer: str,
+) -> str:
+    """Keep independent content while removing unsupported site claims."""
+
+    segments = re.split(r"(?<=[.!?؟؛;])\s+|\n+", answer)
+    supported = [
+        segment.strip()
+        for segment in segments
+        if segment.strip()
+        and not UNSUPPORTED_FACTORY_CLAIM_PATTERN.search(segment)
+    ]
+    refusal = factory_siting_unavailable_message(question)
+    if not supported:
+        return refusal
+    supported_answer = "\n".join(supported)
+    return f"{supported_answer}\n\n{refusal}"
 
 
 def detect_spatial_intents(
@@ -72,6 +169,46 @@ def detect_spatial_intents(
     )
 
 
+def get_analysis_intents(question: str) -> frozenset[str]:
+    """Separate requested analyses from priority criteria and target scope."""
+
+    intents = set(detect_spatial_intents(question))
+
+    if "priority" not in intents:
+        return frozenset(intents)
+
+    criteria = PRIORITY_CRITERIA_PATTERN.search(question)
+    if criteria:
+        tail = question[criteria.end():]
+        independent = INDEPENDENT_REQUEST_PATTERN.search(tail)
+        criteria_end = independent.start() if independent else len(tail)
+        criteria_text = tail[:criteria_end]
+        outside_criteria = (
+            question[:criteria.start()]
+            + tail[criteria_end:]
+        )
+        for intent in ("buildings", "debris", "population", "facilities"):
+            patterns = SPATIAL_INTENT_PATTERNS[intent]
+            appears_in_criteria = any(
+                re.search(pattern, criteria_text, re.IGNORECASE)
+                for pattern in patterns
+            )
+            appears_elsewhere = any(
+                re.search(pattern, outside_criteria, re.IGNORECASE)
+                for pattern in patterns
+            )
+            if appears_in_criteria and not appears_elsewhere:
+                intents.discard(intent)
+
+    if (
+        "residential" in intents
+        and not INDEPENDENT_RESIDENTIAL_PATTERN.search(question)
+    ):
+        intents.remove("residential")
+
+    return frozenset(intents)
+
+
 INFORMATIONAL_PATTERNS = (
     r"^\s*what (?:is|are) (?:the )?(?:definition|meaning) of\b",
     r"^\s*what does .+ mean\??\s*$",
@@ -86,20 +223,23 @@ INFORMATIONAL_PATTERNS = (
 
 DATA_REQUEST_PATTERNS = (
     r"\b(how much|how many|how far)\b",
-    r"\b(show|display|locate|find|list|identify)\b",
+    r"\b(show|display|locate|find|list|identify|analy[sz]e)\b",
     r"\b(calculate|estimate|compare|rank|count)\b",
     r"\b(total|quantity|amount|statistics|percentage)\b",
     r"\b(where|which)\b",
     r"\bwhat is the population\b",
     r"\bwhat is the reconstruction priority\b",
-    r"كم|اعرض|أعرض|احسب|قارن",
-    r"حدد|أين|اين|إحصائيات|احصائيات",
+    r"كم|اعرض|أعرض|احسب|قارن|حلل|حلّل|تحليل",
+    r"حدد|أين|اين|إحصائيات|احصائيات|أولوية|اولوية|أولويات|اولويات",
     r"كمية|عدد|نسبة|إجمالي|اجمالي",
 )
 
 
 def requires_spatial_data(question: str) -> bool:
     """Identify explicit spatial data requests."""
+
+    if is_factory_siting_request(question):
+        return True
 
     if not detect_spatial_intents(question):
         return False
@@ -194,6 +334,53 @@ def get_tools_for_intents(
     return frozenset(candidates)
 
 
+def is_facility_debris_proximity_request(question: str) -> bool:
+    """Identify supported requests for mapped facilities near known debris."""
+
+    return {"facilities", "proximity", "debris"} <= get_analysis_intents(
+        question
+    )
+
+
+def facility_proximity_answer(question: str, result: ToolResult) -> str:
+    """Describe facility matches without claiming exposure or risk."""
+
+    payload = result.result
+    if not isinstance(payload, dict):
+        return missing_spatial_evidence_message(question)
+
+    matched = payload.get("matched_features")
+    returned = payload.get("returned_features")
+    distance = payload.get("distance_m")
+    target_layer = payload.get("target_layer")
+    if (
+        type(matched) is not int
+        or type(returned) is not int
+        or type(distance) not in (int, float)
+        or not isinstance(target_layer, str)
+    ):
+        return missing_spatial_evidence_message(question)
+
+    if detect_language(question) == "ar":
+        return (
+            f"رُصدت {matched} معالم مرافق مكانية ضمن طبقة "
+            f"{target_layer} وعلى مسافة لا تتجاوز {distance:g} مترًا "
+            "من خلايا الركام ذات الكميات الموجبة المعروفة. "
+            f"تتوفر {returned} سجلات للعرض. هذه نتيجة قرب مكاني، "
+            "وليست قياسًا لتعرض المرافق أو للمخاطر الصحية أو السلامة، "
+            "ولا تحسب أعدادًا منفصلة حسب نوع المرفق."
+        )
+
+    return (
+        f"The proximity analysis matched {matched} mapped features in "
+        f"{target_layer} within {distance:g} m of cells with positive "
+        f"known debris; {returned} feature records are available. "
+        "These are proximity matches, not a measured facility-exposure "
+        "count or health/safety assessment, and the tool does not "
+        "calculate separate totals by facility type."
+    )
+
+
 def get_candidate_tools(
     question: str,
 ) -> frozenset[str]:
@@ -203,7 +390,7 @@ def get_candidate_tools(
         return frozenset()
 
     return get_tools_for_intents(
-        detect_spatial_intents(question)
+        get_analysis_intents(question)
     )
 
 
@@ -277,10 +464,7 @@ def should_apply_spatial_routing_fallback(
 ) -> bool:
     """Determine whether spatial routing evidence is missing."""
 
-    if any(
-        requires_geographic_clarification(result)
-        for result in tool_results
-    ):
+    if any(blocks_geographic_analysis(result) for result in tool_results):
         return False
 
     return has_missing_spatial_evidence(
@@ -323,7 +507,25 @@ def missing_spatial_evidence_message(question: str) -> str:
     )
 
 
+def location_not_found_message(question: str) -> str:
+    """Explain that the requested place is not in the geographic dataset."""
+
+    if detect_language(question) == "ar":
+        return (
+            "لم يتم العثور على الموقع المطلوب في البيانات الجغرافية. "
+            "يرجى التحقق من اسم المكان أو تحديد منطقة معروفة."
+        )
+
+    return (
+        "The requested location was not found in the geographic dataset. "
+        "Please check the place name or provide a recognized area."
+    )
+
+
 FOLLOW_UP_PATTERNS = (
+    r"^\s*the one (?:in|at|from)\b",
+    r"بنفس المنطقة|في نفس المنطقة|نفس المكان",
+    r"\bin (?:this|the same) area\b",
     r"^\s*what about\b",
     r"^\s*how about\b",
     r"^\s*and what about\b",
@@ -358,7 +560,7 @@ def get_contextual_spatial_intents(
 ) -> frozenset[str]:
     """Identify spatial intents using recent conversation context."""
 
-    current_intents = detect_spatial_intents(question)
+    current_intents = get_analysis_intents(question)
 
     # Explicit current topics take precedence.
     if current_intents:
@@ -380,7 +582,7 @@ def get_contextual_spatial_intents(
     if not requires_spatial_data(previous_turn.question):
         return frozenset()
 
-    return detect_spatial_intents(previous_turn.question)
+    return get_analysis_intents(previous_turn.question)
 
 
 def get_contextual_candidate_tools(

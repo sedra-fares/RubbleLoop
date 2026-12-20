@@ -37,6 +37,11 @@ class SpatialMetric(ToolOutput):
     label: str = Field(min_length=1)
     value: int | float | None
     unit: str = Field(min_length=1)
+    comparison_group: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        exclude_if=lambda value: value is None,
+    )
 
 
 class SpatialFeatureReference(ToolOutput):

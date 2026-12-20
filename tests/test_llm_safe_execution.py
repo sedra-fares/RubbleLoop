@@ -247,3 +247,12 @@ def test_cancellation_is_not_swallowed():
 
     with pytest.raises(asyncio.CancelledError):
         execute(assistant, "Hello")
+
+
+def test_mcp_nested_reasoning_limit_is_processing_limit():
+    error = ExceptionGroup("stdio", [ExceptionGroup("session", [
+        OrchestrationError("Maximum reasoning rounds exceeded.")
+    ])])
+    outcome = asyncio.run(safe_ask(FakeAssistant(error), "How much debris?"))
+    assert not outcome.success
+    assert outcome.error.code == "processing_limit"

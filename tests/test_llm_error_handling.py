@@ -198,3 +198,11 @@ def test_sensitive_unknown_error_code_not_exposed():
 
     assert error.code == "internal_error"
     assert "secret-api-key-example" not in error.message
+
+
+def test_nested_mcp_task_group_preserves_provider_rate_limit():
+    from rubbleloop.llm.error_handling import classify_exception
+    error = RuntimeError("Provider quota")
+    error.code = 429
+    wrapped = ExceptionGroup("stdio", [ExceptionGroup("session", [error])])
+    assert classify_exception(wrapped) == "rate_limit"

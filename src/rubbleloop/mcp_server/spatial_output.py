@@ -18,6 +18,7 @@ _RESIDENTIAL = {
 
 def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Output:
     result = model.model_validate(payload)
+    native_ids = tuple(native_ids)
     metadata = s.SpatialMetadata(
         analysis_type=model.__name__.removesuffix("Output"),
         limitations=list(getattr(result, "limitations", [])),
@@ -29,8 +30,32 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
                 area_type=kind, area_code=code, name=name
             ))
 
-    def metric(label, value, unit):
-        metadata.metrics.append(s.SpatialMetric(label=label, value=value, unit=unit))
+    def metric(label, value, unit, comparison_group=None):
+        metadata.metrics.append(s.SpatialMetric(
+            label=label,
+            value=value,
+            unit=unit,
+            comparison_group=comparison_group,
+        ))
+
+    def row_label(row, *name_fields):
+        name = next(
+            (
+                row[field]
+                for field in name_fields
+                if isinstance(row.get(field), str) and row[field].strip()
+            ),
+            None,
+        )
+        code = next(
+            (
+                row[field]
+                for field in ("locality_code", "neighborhood_code", "osm_id")
+                if isinstance(row.get(field), str) and row[field].strip()
+            ),
+            None,
+        )
+        return str(name or code or "Unnamed area")
 
     def reference(layer, field, values, **params):
         ids = [str(value) for value in values]
@@ -52,6 +77,52 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
     if model in _RESIDENTIAL:
         reference(_RESIDENTIAL[model], "osm_id", (r.osm_id for r in result.results))
         metric("Returned residential areas", result.returned_areas, "areas")
+        if isinstance(result, s.ResidentialExposureOutput):
+            for row in result.results:
+                metric(
+                    f"Exposed building sites - {row_label(row.model_dump(), 'name')}",
+                    row.exposed_site_count,
+                    "sites",
+                    "exposed_building_sites_by_residential_area",
+                )
+        elif isinstance(result, s.PopulationExposureOutput):
+            for row in result.results:
+                metric(
+                    f"Estimated population - {row_label(row.model_dump(), 'name')}",
+                    row.estimated_population,
+                    result.unit,
+                    "population_by_residential_area",
+                )
+        elif isinstance(result, s.PriorityRankingOutput):
+            for row in result.results:
+                label = row_label(row.model_dump(), "name")
+                metric(
+                    f"Priority score - {label}",
+                    row.final_priority_score,
+                    "score",
+                    "priority_score_by_residential_area",
+                )
+                metric(
+                    f"Priority rank - {label}",
+                    row.priority_rank,
+                    "rank",
+                    "priority_rank_by_residential_area",
+                )
+        elif isinstance(result, s.ResidentialDebrisExposureOutput):
+            for row in result.results:
+                label = row_label(row.model_dump(), "name")
+                metric(
+                    f"Allocated debris - {label}",
+                    row.allocated_debris_tonnes,
+                    "metric tonnes",
+                    "allocated_debris_by_residential_area",
+                )
+                metric(
+                    f"Debris density - {label}",
+                    row.debris_tonnes_per_km2,
+                    "tonnes per square kilometre",
+                    "debris_density_by_residential_area",
+                )
     elif isinstance(result, (s.FeaturesByAreaOutput, s.NearbyFeaturesOutput)):
         # Both selections preserve load_vector_layer's fid_as_index=True.
         # Facility source_fid attributes belong to a different namespace.
@@ -69,10 +140,24 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
         if isinstance(result, s.DebrisClustersOutput):
             rows = result.clusters
             metric("Noise cells", result.noise_cells, "cells")
+            for row in rows:
+                metric(
+                    f"Known debris - Cluster {row.cluster_id}",
+                    row.total_known_debris_tonnes,
+                    "metric tonnes",
+                    "known_debris_by_cluster",
+                )
         else:
             rows = result.results
             metric("Facility search radius", result.distance_m, "metres")
             metadata.limitations.append("Only cluster footprints are referenced.")
+            for row in rows:
+                metric(
+                    f"Nearby facilities - Cluster {row.cluster_id}",
+                    row.nearby_facilities_count,
+                    "facilities",
+                    "nearby_facilities_by_cluster",
+                )
         reference("debris_hotspots", "cluster_id", (r.cluster_id for r in rows),
                   eps=result.eps, min_samples=result.min_samples)
         metric("Returned clusters", result.returned_clusters, "clusters")
@@ -87,19 +172,140 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
         metric("Mean debris per known cell", result.mean_debris_tonnes, "metric tonnes")
     elif isinstance(result, s.BuildingDamageOutput):
         metric("Selected building records", result.selected_feature_count, "records")
+        if native_ids:
+            reference("unosat_buildings_gaza", "fid", native_ids)
+            if len(native_ids) < result.selected_feature_count:
+                metadata.limitations.append(
+                    "Map references cover only the first 5,000 selected building sites; "
+                    "aggregate metrics cover all selected sites. The subset is not statistically representative."
+                )
+        else:
+            metadata.limitations.append(
+                "Selected building geometries are unavailable; statistics remain available."
+            )
+        for row in result.results:
+            values = row.model_dump()
+            if isinstance(row, s.DamageClassRecord):
+                label = row.damage_label
+            elif isinstance(row, s.DamageCategoryRecord):
+                label = row.category
+            else:
+                label = " - ".join(
+                    str(values[key])
+                    for key in ("governorate", "municipality", "damage_label")
+                    if values.get(key) is not None
+                )
+            metric(
+                f"Recorded building damage - {label}",
+                row.building_count,
+                "records",
+                "building_damage_records_by_category",
+            )
     elif isinstance(result, s.RoadDamageOutput):
+        if native_ids:
+            reference(
+                "road_damage_proximity",
+                "OBJECTID",
+                native_ids,
+                distance_m=result.distance_m,
+            )
+            if len(native_ids) < result.total_road_segments:
+                metadata.limitations.append(
+                    "Map references cover only the first 5,000 road segments; "
+                    "aggregate metrics cover all segments."
+                )
         metric("Road length", result.total_road_length_m, result.length_unit)
         metric("Building search radius", result.distance_m, "metres")
+        for row in result.by_road_type:
+            label = row.road_type or "Unclassified"
+            metric(
+                f"Road segments - {label}",
+                row.road_count,
+                "segments",
+                "road_segments_by_road_type",
+            )
+            metric(
+                f"Road length - {label}",
+                row.total_length_m,
+                result.length_unit,
+                "road_length_by_road_type",
+            )
+            metric(
+                f"Nearby building records - {label}",
+                row.nearby_buildings,
+                "records",
+                "nearby_building_records_by_road_type",
+            )
+        for row in result.by_damage_code:
+            label = (
+                "Unclassified"
+                if row.road_damage_code is None
+                else str(row.road_damage_code)
+            )
+            metric(
+                f"Road segments - Damage code {label}",
+                row.road_count,
+                "segments",
+                "road_segments_by_damage_code",
+            )
+            metric(
+                f"Road length - Damage code {label}",
+                row.total_length_m,
+                result.length_unit,
+                "road_length_by_damage_code",
+            )
+            metric(
+                f"Nearby building records - Damage code {label}",
+                row.nearby_buildings,
+                "records",
+                "nearby_building_records_by_damage_code",
+            )
     elif isinstance(result, s.DebrisByAreaOutput):
         for row in result.results:
             if isinstance(row, s.LocalityDebrisRecord):
                 area("locality", row.locality_code, row.NAMEEN)
             else:
                 area("neighborhood", row.neighborhood_code, row.Neighbourh)
+            label = row_label(
+                row.model_dump(),
+                "NAMEEN",
+                "Neighbourh",
+            )
+            metric(
+                f"Estimated debris - {label}",
+                row.debris_tonnes,
+                result.unit,
+                "estimated_debris_by_area",
+            )
+            metric(
+                f"Debris density - {label}",
+                row.debris_tonnes_per_km2,
+                "tonnes per square kilometre",
+                "debris_density_by_area",
+            )
         metric("Returned areas", result.returned_areas, "areas")
     elif isinstance(result, s.LocalityPriorityComparisonOutput):
         for row in result.results:
             area("locality", row.locality_code, row.name_en or row.name_ar)
+            label = row_label(
+                row.model_dump(),
+                "name_en",
+                "name_ar",
+            )
+            if row.mean_priority_score is not None:
+                metric(
+                    f"Mean priority score - {label}",
+                    row.mean_priority_score,
+                    "score",
+                    "mean_priority_score_by_locality",
+                )
+            if row.max_priority_score is not None:
+                metric(
+                    f"Maximum priority score - {label}",
+                    row.max_priority_score,
+                    "score",
+                    "maximum_priority_score_by_locality",
+                )
         metric("Returned localities", result.returned_localities, "localities")
     elif isinstance(result, s.LocalityPopulationOutput):
         area("locality", result.locality_code, result.name_en or result.name_ar)
@@ -120,6 +326,10 @@ def spatial_result(model: type[Output], payload: dict, *, native_ids=()) -> Outp
         truncated = result.returned_features < result.matched_features
     elif isinstance(result, s.DebrisClustersOutput):
         truncated = result.returned_clusters < result.cluster_count
+    elif isinstance(result, s.RoadDamageOutput):
+        truncated = bool(native_ids) and (
+            len(native_ids) < result.total_road_segments
+        )
     elif isinstance(result, s.ClusterFacilityProximityOutput) and result.cluster_id is None:
         truncated = result.returned_clusters < result.summary.total_clusters
     elif model in _RESIDENTIAL and result.osm_id is None:
